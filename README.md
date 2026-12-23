@@ -6,6 +6,12 @@ Built from [Ferrite](https://ferritefw.dev) by Alex Harvey: this is Ferrite Cons
 
 > **Experimental.** A community beta, tried on one RT-880 ([what was, and what wasn't](docs/RT880.md#firmware)). Nothing here is approved or tested for compliance, and you are responsible for what your radio transmits. Installing firmware can leave a radio without a working one: read its [recovery page](https://github.com/timmchugh11/rt880-firmware/blob/main/docs/RECOVERY.md) first.
 
+![Live View: the radio's front and screen, with what each slot is on](docs/screens/live-view.png)
+
+![Channels & Zones: the channel table](docs/screens/channels.png)
+
+Both were taken with the firmware's simulator and its example channels, not a radio.
+
 ## Which radio
 
 | Radio | |
