@@ -1,0 +1,29 @@
+name: Bug report
+description: Something in RT880 Console doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        RT880 Console is unofficial. Please don't take its bugs to the Ferrite project. Leave out what you don't want public: a debug file names your computer's system and the radio's firmware and unique ID.
+  - type: input
+    id: console
+    attributes:
+      label: RT880 Console's version and your system
+      description: From About, for example "0.1.0 (desktop app), Windows 11".
+    validations:
+      required: true
+  - type: input
+    id: radio
+    attributes:
+      label: The radio
+      description: The model on its label, whether it has GPS, and its firmware as About on the radio says it.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what happened, what you expected.
+    validations:
+      required: true

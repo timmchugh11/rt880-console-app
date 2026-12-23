@@ -1,0 +1,4 @@
+# Text files are LF everywhere, Windows too: the tests compare examples byte for byte, and git am wants the patch as it is.
+* text=auto eol=lf
+# test files that have CR LF on purpose
+tests/e2e/fixtures/*.csv -text

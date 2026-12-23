@@ -1,0 +1,166 @@
+// The RM-08's screen mirror (Ferrite's LINK-80) for Live View: on this radio Ferrite sends no UI readback; what it
+// draws comes over USB in 's' HID reports instead, coded as the panel's windows and pixel runs
+// (drivers/at32-usbd/src/screen.rs). The decoder is tools/rm08_screen.py's, op for op.
+//
+// The stream (one byte first per op; `last` the last pixel's colour, `cache` 64 colours by hash):
+//   00-3F INDEX (cache[b]), 40-7F RUN (b&3F)+1 of last, 80-BF n LONG RUN ((b&3F)<<8|n)+1 of last,
+//   C0 lo hi COLOR (into the cache), C1 x0 y0 x1 y1 WINDOW (u16 LE each, inclusive), C2 'S' 'Y' 'N' SYNC.
+//
+// Asking ('s' with arg): 1 start (the radio draws everything again), 2 keep on (each second; a radio that hears
+// nothing for a while stops by itself), 0 stop.
+
+export const SCREEN_CMD = 0x73; // 's'
+const SYNC = [0xc2, 0x53, 0x59, 0x4e];
+
+const chash = (c: number) => ((c >> 11) * 3 + ((c >> 5) & 63) * 5 + (c & 31) * 7) & 63;
+
+export class MirrorDecoder {
+  readonly w: number;
+  readonly h: number;
+  readonly px: Uint16Array;
+  private cache = new Uint16Array(64);
+  private last = 0;
+  private win = [0, 0, 0, 0];
+  private x = 0;
+  private y = 0;
+  private op: number[] = [];
+  private synced = false;
+  private hunt = 0;
+  syncs = 0;
+  /** Changed since the last take: x0, y0, x1, y1, or null. */
+  dirty: [number, number, number, number] | null = null;
+
+  constructor(w = 320, h = 240) {
+    this.w = w;
+    this.h = h;
+    this.px = new Uint16Array(w * h);
+    this.win = [0, 0, w - 1, h - 1];
+  }
+
+  private put(c: number, n: number) {
+    const [x0, y0, x1, y1] = this.win;
+    let { x, y } = this;
+    let d = this.dirty;
+    for (let i = 0; i < n; i++) {
+      if (x < this.w && y < this.h) {
+        this.px[y * this.w + x] = c;
+        if (!d) d = this.dirty = [x, y, x, y];
+        else {
+          if (x < d[0]) d[0] = x;
+          if (y < d[1]) d[1] = y;
+          if (x > d[2]) d[2] = x;
+          if (y > d[3]) d[3] = y;
+        }
+      }
+      if (x >= x1) {
+        x = x0;
+        y = y >= y1 ? y0 : y + 1;
+      } else x++;
+    }
+    this.x = x;
+    this.y = y;
+    this.last = c;
+  }
+
+  /** A report lost: nothing more makes sense until the next SYNC. */
+  resync() {
+    this.synced = false;
+    this.hunt = 0;
+    this.op = [];
+  }
+
+  feed(data: Uint8Array) {
+    for (const b of data) {
+      if (!this.synced) {
+        this.hunt = b === SYNC[this.hunt] ? this.hunt + 1 : b === SYNC[0] ? 1 : 0;
+        if (this.hunt === SYNC.length) {
+          this.synced = true;
+          this.cache.fill(0);
+          this.last = 0;
+          this.op = [];
+          this.syncs++;
+        }
+        continue;
+      }
+      const o = this.op;
+      o.push(b);
+      const k = o[0];
+      const need = k >= 0x80 && k <= 0xbf ? 2 : k === 0xc0 ? 3 : k === 0xc1 ? 9 : k === 0xc2 ? 4 : 1;
+      if (o.length < need) continue;
+      this.op = [];
+      if (k <= 0x3f) this.put(this.cache[k], 1);
+      else if (k <= 0x7f) this.put(this.last, (k & 0x3f) + 1);
+      else if (k <= 0xbf) this.put(this.last, (((k & 0x3f) << 8) | o[1]) + 1);
+      else if (k === 0xc0) {
+        const c = o[1] | (o[2] << 8);
+        this.cache[chash(c)] = c;
+        this.put(c, 1);
+      } else if (k === 0xc1) {
+        const v = (i: number) => o[i] | (o[i + 1] << 8);
+        this.win = [v(1), v(3), v(5), v(7)];
+        this.x = this.win[0];
+        this.y = this.win[1];
+      } else if (k === 0xc2 && o[1] === SYNC[1] && o[2] === SYNC[2] && o[3] === SYNC[3]) {
+        this.cache.fill(0);
+        this.last = 0;
+        this.syncs++;
+      } else this.resync();
+    }
+  }
+
+  takeDirty() {
+    const d = this.dirty;
+    this.dirty = null;
+    return d;
+  }
+}
+
+/** What the mirror needs from the USB link (HidTransport): its 's' reports, and asking. */
+export type MirrorLink = {
+  onScreen: ((seq: number, data: Uint8Array) => void) | null;
+  screen(arg: number): Promise<void>;
+};
+
+/** One viewer: starts the radio's mirror, keeps it on, starts over after a lost report, stops it. */
+export class Mirror {
+  readonly dec: MirrorDecoder;
+  private link: MirrorLink;
+  private seq: number | null = null;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  /** Reports taken (for "Reading the screen…" until the first). */
+  reports = 0;
+
+  constructor(link: MirrorLink, w = 320, h = 240) {
+    this.link = link;
+    this.dec = new MirrorDecoder(w, h);
+  }
+
+  start() {
+    this.link.onScreen = (seq, data) => this.report(seq, data);
+    this.seq = null;
+    this.ask(1);
+    this.timer = setInterval(() => this.ask(2), 1000);
+  }
+
+  private ask(arg: number) {
+    this.link.screen(arg).catch(() => {});
+  }
+
+  private report(seq: number, data: Uint8Array) {
+    if (this.seq !== null && seq !== ((this.seq + 1) & 0xffff) && seq !== 0) {
+      this.dec.resync();
+      this.ask(1); // a report lost: the radio draws everything again
+    }
+    if (seq === 0) this.dec.resync(); // a restart: its first report begins with what was left of an op, then SYNC
+    this.seq = seq;
+    this.reports++;
+    this.dec.feed(data);
+  }
+
+  stop() {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    if (this.link.onScreen) this.ask(0);
+    this.link.onScreen = null;
+  }
+}

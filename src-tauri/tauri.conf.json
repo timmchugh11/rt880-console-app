@@ -1,0 +1,39 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "RT880 Console",
+  "version": "0.1.0",
+  "identifier": "io.github.timmchugh11.rt880console",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build:app",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "RT880 Console",
+        "width": 1280,
+        "height": 800,
+        "center": true,
+        "minWidth": 720,
+        "minHeight": 600,
+        "backgroundColor": "#0B0D10",
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "Utility",
+    "macOS": { "entitlements": "Entitlements.plist" },
+    "publisher": "timmchugh11",
+    "copyright": "Copyright 2026 Alex Harvey (Ferrite, https://ferritefw.dev); changes by timmchugh11. PolyForm Noncommercial 1.0.0",
+    "shortDescription": "Unofficial app for the Radtel RT-880 running rt880-ui",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "name": "rt880-console",
+  "private": true,
+  "version": "0.1.0",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "type": "module",
+  "description": "RT880 Console: unofficial app for the Radtel RT-880 (without GPS) running rt880-ui, made from Ferrite Console 0.9.18",
+  "scripts": {
+    "wasm": "node scripts/build-wasm.mjs rt880",
+    "wasm:all": "node scripts/build-wasm.mjs",
+    "fonts": "node scripts/fonts.mjs",
+    "dev": "npm run wasm && npm run fonts && vite",
+    "build": "npm run wasm && npm run fonts && vite build && npm run check:build",
+    "build:demo": "npm run wasm && npm run fonts && vite build --mode demo --outDir dist-demo",
+    "build:single": "npm run wasm && npm run fonts && vite build --mode single && npm run check:build -- dist-single",
+    "build:app": "npm run wasm && npm run fonts && vite build --mode app && npm run check:build",
+    "check:build": "node scripts/check-release.mjs",
+    "preview": "vite preview",
+    "preview:demo": "vite preview --mode demo --outDir dist-demo",
+    "test": "npm run wasm:all && npm run test:core && npm run test:rt880 && npm run test:unit",
+    "test:core": "cargo test -p ferrite-console-core",
+    "test:unit": "node --test \"tests/unit/*.test.ts\"",
+    "test:rm08": "cargo test -p ferrite-console-core --features radio-rm08 --target-dir target/rm08 -- model:: keys:: demo:: answers::",
+    "test:rt880": "cargo test -p ferrite-console-core --features radio-rt880 --target-dir target/rt880 -- model:: keys:: demo:: answers:: rt880menu::",
+    "e2e": "npm run wasm:all && npm run fonts && vite build --mode e2e && playwright test",
+    "e2e:run": "playwright test",
+    "e2e:public": "npm run wasm:all && npm run fonts && vite build --mode e2e-public --outDir target/e2e-public && FERRITE_E2E_PUBLIC=1 playwright test public.spec.ts",
+    "radio": "playwright test -c playwright.radio.config.ts",
+    "tauri": "node scripts/tauri.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.64.1",
+    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "@tauri-apps/cli": "~2.12.6",
+    "subset-font": "2.9.0",
+    "svelte": "^5.57.2",
+    "vite": "^8.3.4",
+    "vite-plugin-singlefile": "2.3.4"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "~2.12.5",
+    "leaflet": "^1.9.4"
+  }
+}

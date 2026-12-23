@@ -1,0 +1,9 @@
+# Ferrite Console: lets the logged-in user open the Radtel RM-08's USB link (HID, 2E3C:5745) without root, in the
+# desktop app (hidapi on /dev/hidraw*) and in Chrome or Edge (WebHID, which also opens /dev/hidraw*).
+#
+#   sudo cp tools/desktop/linux/70-ferrite-rm08.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload && sudo udevadm trigger
+#
+# then unplug the radio and plug it in again. `uaccess` gives the seat's user access (systemd-logind); MODE 0660
+# with no GROUP keeps everyone else out. The same IDs are the stock app's and the bootloader's (the update path).
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="2e3c", ATTRS{idProduct}=="5745", MODE="0660", TAG+="uaccess"

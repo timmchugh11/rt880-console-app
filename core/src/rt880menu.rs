@@ -1,0 +1,158 @@
+//! The RT-880's settings, from Ferrite's crates built for it (`radio-rt880`): what it lacks
+//! (`ferrite_app::lacks`) against its own firmware's menu, and Radio Settings over them.
+//!     cargo test -p ferrite-console-core --features radio-rt880 --target-dir target/rt880 rt880menu
+//! The firmware is another repository (rt880-firmware; rt880-ui before it was public), read as text from a folder above this one; without it those tests pass
+//! and say they were skipped.
+
+use crate::settings::{leaves, plan, radio_write, record_of, set, settings_of, view, Extras, Item, Kind, WATCH_ZONES};
+use ferrite_app::lacks::lacked;
+use ferrite_app::settings::Settings;
+use std::collections::BTreeMap;
+use std::path::Path;
+
+/// What the firmware greys and Console does set.
+const IN_CONSOLE: &str = "set in Console";
+
+/// One of the firmware's sources, or None (said) where it isn't there.
+fn firmware(file: &str) -> Option<String> {
+    let at = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().flat_map(|a| ["rt880-firmware", "rt880-ui"].map(|r| a.join(r).join("app/src").join(file))).find(|f| f.exists());
+    if at.is_none() {
+        eprintln!("skipped: no rt880-firmware beside this repository");
+    }
+    at.map(|f| std::fs::read_to_string(f).unwrap())
+}
+
+/// The string literal `s` starts with, and what follows it.
+fn literal(s: &str) -> Option<(&str, &str)> {
+    s.strip_prefix('"')?.split_once('"')
+}
+
+/// Every row of the firmware's menu (menu.rs: MORE and its lists G1..G91) by its path, and why where it is greyed.
+fn rows(src: &str) -> BTreeMap<Vec<u8>, Option<String>> {
+    let word = |name: &str| {
+        let at = src.split_once(&format!("const {name}: &str = ")).unwrap_or_else(|| panic!("{name}: not in menu.rs")).1;
+        literal(at).unwrap().0.to_string()
+    };
+    let mut out = BTreeMap::new();
+    for list in src.split("static ").skip(1) {
+        let Some((head, body)) = list.split_once("] = [") else { continue };
+        let Some((name, n)) = head.split_once(": [Ent; ") else { continue };
+        let group: Vec<u8> = match name.strip_prefix('G') {
+            Some(d) if d.bytes().all(|b| b.is_ascii_digit()) => d.bytes().map(|b| b - b'0').collect(),
+            _ if name == "MORE" => Vec::new(),
+            _ => continue, // Quick's
+        };
+        let mut rest = body.split_once("];").unwrap().0;
+        let mut i = 0u8;
+        while let Some((at, how)) = ["set(\"", "open(\"", "grey(\"", "Ent { name: \""].iter().filter_map(|k| Some((rest.find(k)?, *k))).min() {
+            rest = literal(&rest[at + how.len() - 1..]).unwrap().1;
+            let why = (how == "grey(\"").then(|| {
+                let w = rest.strip_prefix(", ").unwrap();
+                literal(w).map_or_else(|| word(w.split(')').next().unwrap()), |(t, _)| t.to_string())
+            });
+            i += 1;
+            out.insert([&group[..], &[i]].concat(), why);
+        }
+        assert_eq!(n, i.to_string(), "{name}: rows read");
+    }
+    out
+}
+
+/// One truth: each row the firmware greys is one Ferrite's crates say the RT-880 lacks, in the same words, and no other
+/// is; and every setting Console shows is in the firmware's menu.
+#[test]
+fn lacks_what_the_firmware_greys() {
+    let Some(src) = firmware("menu.rs") else { return };
+    let rows = rows(&src);
+    assert!(rows.len() > 80, "{} rows", rows.len());
+    let mut wrong = Vec::new();
+    for (p, why) in &rows {
+        let why = why.as_deref().filter(|w| *w != IN_CONSOLE);
+        if lacked(p) != why {
+            wrong.push(format!("0 {p:?}: the firmware {why:?}, Ferrite's crates {:?}", lacked(p)));
+        }
+    }
+    for (p, name, ..) in leaves() {
+        // its own row, or a row or a group over it that is greyed
+        let Some(why) = (1..=p.len()).find_map(|n| rows.get(&p[..n]).filter(|w| n == p.len() || w.is_some())) else {
+            wrong.push(format!("0 {p:?} {name}: not in the firmware's menu"));
+            continue;
+        };
+        if lacked(&p) != why.as_deref().filter(|w| *w != IN_CONSOLE) {
+            wrong.push(format!("0 {p:?} {name}: the firmware {why:?}, Ferrite's crates {:?}", lacked(&p)));
+        }
+    }
+    assert!(wrong.is_empty(), "the two disagree:\n{}", wrong.join("\n"));
+}
+
+fn item(rec: &[u8], ex: &Extras, id: &str) -> Item {
+    view(rec, ex).groups.into_iter().flat_map(|g| g.items).find(|i| i.id == id).unwrap_or_else(|| panic!("{id}: not shown"))
+}
+
+/// Where the firmware takes only some of a setting's values (its model.rs), Console offers those and no others.
+#[test]
+fn choices_are_the_firmwares() {
+    let Some(src) = firmware("model.rs") else { return };
+    let rec = record_of(&Settings::DEFAULT);
+    let ex = Extras::new();
+    type Field = fn(&Settings) -> u8;
+    let lists: [(&str, &str, Field); 5] = [
+        ("0 3 1 2", "SCOPE_STEP_SET", |s| s.scope_step),
+        ("0 3 1 3", "SCOPE_DWELL", |s| s.scope_dwell),
+        ("0 8 1", "TOT_30S", |s| s.tx_timeout),
+        ("0 8 5 3", "DTMF_MS", |s| s.dtmf_ms),
+        ("0 8 5 5", "DTMF_DELAY", |s| s.dtmf_delay),
+    ];
+    for (id, name, field) in lists {
+        let (_, at) = src.split_once(&format!("const {name}: [u8; ")).unwrap_or_else(|| panic!("{name}: not in model.rs"));
+        let at = at.split_once("= [").unwrap().1.split_once(']').unwrap().0;
+        let want: Vec<u8> = at.split(',').map(|v| v.trim().parse().unwrap()).collect();
+        let got: Vec<u8> = item(&rec, &ex, id).choices.iter().map(|c| field(&settings_of(&set(&rec, &ex, id, c).unwrap().0))).collect();
+        assert_eq!(got, want, "{id} {name}");
+    }
+    assert_eq!(item(&rec, &ex, "0 6 6").choices, ["24 h", "12 h"], "no GPS here");
+}
+
+/// What it lacks is shown read only with the reason, the crossband repeater's and ACARS's pages too, and refused; the
+/// rest is as on any radio. (Ferrite's page: greyed, never left out.)
+#[test]
+fn lacked_settings_are_read_only() {
+    let rec = record_of(&Settings::DEFAULT);
+    let ex: Extras = [("0 1 1", "A+B"), ("0 7 7 1", "Level 1"), ("0 7 5 5", "Packet"), ("acars.own.1", "")].map(|(k, v)| (k.to_string(), v.to_string())).into();
+    for (id, why) in [("0 5 3", "not on the RT-880"), ("0 5 5 1", "not on the RT-880"), ("0 7 5 5", "not on the RT-880"), ("0 1 4", "not built yet"), ("0 6 1", "no GPS here"), ("xb.power", "not built yet"), ("acars.own.1", "not on the RT-880")] {
+        let i = item(&rec, &ex, id);
+        assert_eq!((i.kind, i.note.as_str(), i.changed, i.choices.len()), (Kind::Readonly, why, false, 0), "{id}");
+        assert!(set(&rec, &ex, id, "1").unwrap_err().contains(why), "{id}");
+    }
+    let v = view(&rec, &ex);
+    let noted: Vec<&str> = v.groups.iter().filter(|g| !g.note.is_empty()).map(|g| g.path.as_str()).collect();
+    assert_eq!(noted, ["0 9", "owner"], "SSB patch and About, and the card's own; no way to a page it hasn't got");
+    assert_eq!(item(&rec, &ex, "0 6 5").kind, Kind::Pick, "Time zone: Console sets it");
+}
+
+/// A value the radio doesn't take (a file's) stays among the choices, in its place, and steps from there.
+#[test]
+fn a_value_it_does_not_take_is_kept() {
+    let ex = Extras::new();
+    for (stored, want) in [(3, "30 s, 60 s, 90 s, 120 s, 180 s"), (2, "30 s, 60 s, 120 s, 180 s"), (20, "30 s, 60 s, 120 s, 180 s, 600 s")] {
+        let rec = record_of(&Settings { tx_timeout: stored, ..Settings::DEFAULT });
+        assert_eq!(item(&rec, &ex, "0 8 1").choices.join(", "), want);
+        assert_eq!(settings_of(&set(&rec, &ex, "0 8 1", "120 s").unwrap().0).tx_timeout, 4);
+    }
+}
+
+/// Watch's Zones, the RT-880's own: offered last, kept when something else changes, sent as 3.
+#[test]
+fn watch_zones() {
+    let rec = record_of(&Settings::DEFAULT);
+    let ex: Extras = [("0 1 1", "A+B"), ("0 7 7 1", "Level 1"), ("0 7 5 5", "Packet")].map(|(k, v)| (k.to_string(), v.to_string())).into();
+    assert_eq!(item(&rec, &ex, "0 1 1").choices.last().unwrap(), WATCH_ZONES);
+    let (rec1, ex1) = set(&rec, &ex, "0 1 1", WATCH_ZONES).unwrap();
+    assert_eq!(item(&rec1, &ex1, "0 1 1").value, WATCH_ZONES);
+    let p = plan(&rec, &ex, &rec1, &ex1);
+    assert!(p.problems.is_empty(), "{:?}", p.problems.iter().map(|p| &p.error).collect::<Vec<_>>());
+    assert_eq!(radio_write(&ex, &ex1).unwrap()[..2], [3, 1]);
+    let (_, ex2) = set(&rec, &ex1, "0 7 7 1", "Level 2").unwrap();
+    assert_eq!((ex2["0 1 1"].as_str(), ex2["0 7 7 1"].as_str()), (WATCH_ZONES, "Level 2"));
+    assert_eq!(crate::settings::extras_from_radio(&[3, 1, 0, 0])["0 1 1"], WATCH_ZONES);
+}

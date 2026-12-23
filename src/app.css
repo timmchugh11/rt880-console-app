@@ -1,0 +1,322 @@
+/* Ferrite's look: the radio's own colour tokens (ferrite/crates/ferrite-ui/src/gfx.rs for dark, theme.rs `day` for
+   light, which is the radio's daylight theme), JetBrains Mono for text, Ferrite Mono Tight for frequency digits,
+   Barlow for the wordmark. The fonts are ferrite's own files (ferrite/fonts), cut to the characters Console uses
+   as WOFF2 by scripts/fonts.mjs (into src/fonts/, not in git) and bundled by Vite. */
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("./fonts/JetBrainsMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("./fonts/JetBrainsMono-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("./fonts/JetBrainsMono-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Ferrite Mono Tight";
+  src: url("./fonts/FerriteMonoTight-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Barlow Semi Condensed";
+  src: url("./fonts/BarlowSemiCondensed-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+
+:root,
+:root[data-theme="dark"] {
+  --bg: #0b0d10;
+  --surface: #111418;
+  --raised: #171b20;
+  --line: #2a2f36;
+  --text: #f0f3f6;
+  --sub: #9aa3ae;
+  --dim: #7f8792; /* 4.8:1 on --raised, 5.4:1 on --bg (WCAG AA for text) */
+  --blue: #4da3ff;
+  --blue-fg: #08121f;
+  --green: #7ce38b;
+  --amber: #f5c542;
+  --red: #e5484d;
+  --violet: #b59cff;
+  /* The "near me" map's markers: licensed sites, airports, repeaters, picked. */
+  --map-lic: #22b8cf;
+  --map-air: #a78bfa;
+  --map-rpt: #65a30d;
+  --map-pick: #f97316;
+  --focus: #0f1b2a;
+  --toast: #1b2a3d;
+  /* The drawn radio: body, bezel and keys (ferrite/sim/src/face.rs). */
+  --body: #1a1d22;
+  --bezel: #050607;
+  --key: #2c3139;
+  --key-edge: #444b55;
+  --key-text: #eef1f4;
+  --shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 8px 24px rgb(0 0 0 / 0.35);
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --bg: #ffffff;
+  --surface: #eef1f4;
+  --raised: #f6f8fa;
+  --line: #b3bcc7;
+  --text: #0b0d10;
+  --sub: #3d4652;
+  --dim: #5c6570; /* 5.2:1 on --surface, 5.9:1 on --bg */
+  --blue: #0057c2;
+  --blue-fg: #ffffff;
+  --green: #0e7a2a;
+  --amber: #9a6700;
+  --red: #c21a1f;
+  --violet: #6a3fd1;
+  --map-lic: #0e7490;
+  --map-air: #6d28d9;
+  --map-rpt: #3f6212;
+  --map-pick: #c2410c;
+  --focus: #e1ecfa;
+  --toast: #dce7f5;
+  --body: #2a2e35;
+  --bezel: #0b0c0e;
+  --key: #3a4049;
+  --key-edge: #555d68;
+  --key-text: #f4f6f8;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 8px 24px rgb(0 0 0 / 0.12);
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 400 14px/1.45 "JetBrains Mono", ui-monospace, monospace;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+kbd {
+  font: 500 12px "JetBrains Mono", monospace;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--surface);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn:hover:not(:disabled) {
+  border-color: var(--blue);
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.btn.primary {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: var(--blue-fg);
+  font-weight: 700;
+}
+.btn.quiet {
+  background: transparent;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.label {
+  color: var(--sub);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+/* Shared by the Event Log and the APRS pages: a page column, its toolbar, a status line, banners, a table. */
+.pg {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.pg-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.pg-bar .grp {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.pg-bar select,
+.pg-bar input,
+.pg-field {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+.pg-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+  min-height: 20px;
+  color: var(--sub);
+}
+.pg-banner {
+  padding: 8px 12px;
+  border: 1px solid var(--red);
+  border-radius: 8px;
+  color: var(--red);
+}
+.pg-banner.warn {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+.pg-scroll {
+  overflow: auto;
+  max-height: calc(100vh - 230px);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.tbl {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+  width: 100%;
+}
+.tbl th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  color: var(--sub);
+  font-weight: 500;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.tbl td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+.tbl tr:last-child td {
+  border-bottom: 0;
+}
+.tbl td.num,
+.tbl td.nowrap {
+  white-space: nowrap;
+}
+.tbl td.num {
+  font-variant-numeric: tabular-nums;
+}
+.tbl .empty {
+  color: var(--sub);
+  text-align: center;
+  padding: 24px;
+}
+.tbl tr.fresh td {
+  animation: fresh 2.5s ease-out;
+}
+@keyframes fresh {
+  from {
+    background: color-mix(in srgb, var(--blue) 18%, var(--bg));
+  }
+}
+.tag {
+  display: inline-block;
+  font-size: 11px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--sub);
+  white-space: nowrap;
+}
+.tag.blue {
+  border-color: var(--blue);
+  color: var(--blue);
+}
+.tag.amber {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+.tag.red {
+  border-color: var(--red);
+  color: var(--red);
+}
+.tag.green {
+  border-color: var(--green);
+  color: var(--green);
+}
+.sub {
+  color: var(--sub);
+}
+.dim {
+  color: var(--dim);
+}
+
+/* Leaflet's panes (z-index 400) and controls (1000) stay inside the map: without this they drew over the narrow
+   view's slide-over sidebar (10), the sticky header (5) and the dialogs (20-70), seen on Windows and Android, whose
+   scrollbars or widths reach the 860 px layout sooner. */
+.leaflet-container {
+  isolation: isolate;
+}

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSBluetoothAlwaysUsageDescription</key>
+  <string>RT880 Console connects to its radio over the programming cable; Bluetooth is not used.</string>
+  <key>NSLocationWhenInUseUsageDescription</key>
+  <string>RT880 Console uses your location only when you ask for it. It stays on this computer.</string>
+  <key>NSLocationUsageDescription</key>
+  <string>RT880 Console uses your location only when you ask for it. It stays on this computer.</string>
+</dict>
+</plist>

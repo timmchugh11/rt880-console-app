@@ -1,0 +1,12 @@
+# Changelog
+
+## 0.1.0 (public beta, December 2026)
+
+The first version made for others. It comes from a private one for a single radio, which came from Ferrite Console 0.9.18; the private history isn't published.
+
+- For the Radtel RT-880 without GPS running rt880-ui, and no other radio.
+- Its own name, icon and identifier: it installs beside Ferrite Console and never updates itself.
+- The fonts' place in the radio's memory is looked at before it is written, and left alone when somebody else's data is there.
+- A first install or Recover waits for a tick that the radio is an RT-880 without GPS.
+
+All the differences: [docs/PRIVATE-AND-PUBLIC.md](docs/PRIVATE-AND-PUBLIC.md). What was tried on a radio, and what wasn't: [docs/RT880.md](docs/RT880.md#firmware).

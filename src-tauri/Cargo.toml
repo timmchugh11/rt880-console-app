@@ -1,0 +1,49 @@
+[package]
+name = "rt880-console"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "RT880 Console's Tauri 2 shell (from Ferrite Console's): the same web UI, with a native cable (serialport)"
+
+[lib]
+name = "rt880_console"
+# rlib alone: the other two are for phones, and the cdylib doesn't link with Windows' GNU toolchain
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# devtools: the debug switch opens the webview's inspector in a release build (debug.rs).
+tauri = { version = "2", features = ["devtools"] }
+serde.workspace = true
+serde_json.workspace = true
+# The same core the web build runs as wasm: its link timing (BLE pieces and pacing, the cable rate).
+ferrite-console-core.workspace = true
+serialport = "4"
+btleplug = "0.11"
+futures = "0.3"
+uuid = "1"
+# The Install page's native save dialog for the 4 MB backup (BACKUP-2).
+rfd = { version = "0.15", default-features = false, features = ["tokio"] }
+tokio = { version = "1", features = ["sync", "time", "rt"] }
+mdns-sd = { version = "0.23", default-features = false }
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+
+# The RM-08's USB link (HID reports, 2E3C:5745): hid.rs, which this app's page never asks for. Linux: hidraw through
+# libudev (libudev-dev to build). Windows: hidapi's own Rust backend, so the build needs no C compiler there.
+[target.'cfg(not(windows))'.dependencies]
+hidapi = "2"
+
+[target.'cfg(windows)'.dependencies]
+hidapi = { version = "2", default-features = false, features = ["windows-native"] }
+
+# rfd needs a backend on Linux: GTK 3, which the webview (WebKitGTK) already brings.
+[target.'cfg(target_os = "linux")'.dependencies]
+rfd = { version = "0.15", default-features = false, features = ["tokio", "gtk3"] }
+
+# Where this Mac is (CoreLocation): wry passes no geolocation through to WKWebView on macOS.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-core-location = { version = "0.3", features = ["CLLocationManager", "CLLocation"] }

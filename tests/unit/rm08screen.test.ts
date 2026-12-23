@@ -1,0 +1,43 @@
+// src/lib/rm08screen.ts: the RM-08's screen mirror (LINK-80) decoded as tools/rm08_screen.py does.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Mirror, MirrorDecoder } from "../../src/lib/rm08screen.ts";
+
+const SYNC = [0xc2, 0x53, 0x59, 0x4e];
+const win = (x0: number, y0: number, x1: number, y1: number) => [0xc1, x0 & 255, x0 >> 8, y0 & 255, y0 >> 8, x1 & 255, x1 >> 8, y1 & 255, y1 >> 8];
+
+test("nothing is drawn before the first SYNC", () => {
+  const d = new MirrorDecoder(8, 4);
+  d.feed(new Uint8Array([0xc0, 0x1f, 0x00, 0x45]));
+  assert.equal(d.syncs, 0);
+  assert.equal(d.dirty, null);
+});
+
+test("a window, a colour, a run, an index and a long run", () => {
+  const d = new MirrorDecoder(8, 4);
+  // window 2..4 x 1..2 (3 x 2), red, run of 2 more red, then blue, then index of red, then a long run of 0+1
+  const red = 0xf800, blue = 0x001f;
+  const hRed = ((red >> 11) * 3) & 63;
+  d.feed(new Uint8Array([0x00, ...SYNC, ...win(2, 1, 4, 2), 0xc0, red & 255, red >> 8, 0x41, 0xc0, blue & 255, blue >> 8, hRed, 0x80, 0x00]));
+  assert.equal(d.syncs, 1);
+  const at = (x: number, y: number) => d.px[y * 8 + x];
+  assert.deepEqual([at(2, 1), at(3, 1), at(4, 1)], [red, red, red]);
+  assert.deepEqual([at(2, 2), at(3, 2), at(4, 2)], [blue, red, red]);
+  assert.deepEqual(d.takeDirty(), [2, 1, 4, 2]);
+  assert.equal(d.takeDirty(), null);
+});
+
+test("the viewer starts, keeps on, starts over after a lost report and stops", async () => {
+  const asked: number[] = [];
+  const link = { onScreen: null as null | ((s: number, d: Uint8Array) => void), screen: async (a: number) => void asked.push(a) };
+  const m = new Mirror(link, 8, 4);
+  m.start();
+  assert.deepEqual(asked, [1]);
+  link.onScreen!(0, new Uint8Array(SYNC));
+  link.onScreen!(1, new Uint8Array([0xc0, 1, 0]));
+  link.onScreen!(3, new Uint8Array([0x41])); // 2 lost
+  assert.deepEqual(asked, [1, 1]);
+  m.stop();
+  assert.deepEqual(asked, [1, 1, 0]);
+  assert.equal(link.onScreen, null);
+});
