@@ -141,7 +141,7 @@ const OTHERS_ONLY = new RegExp(
   "/src/(lib/(?:" +
     "(?:install|firmware|videos|updates|migrate|airlines)\\.svelte\\.ts" +
     "|components/(?:InstallWizard|UpdateWizard|FinishUpdate|MigrateProgress|FlavourGrid|ReleaseNotes|AirlineTableRow|RadioFace|RadioPick)\\.svelte" +
-    "|pages/(?:Firmware|Install|Restore|Videos|Satellites|Pictures|Terminal|Pager|PagerNames|Aprs(?!Messages)\\w+)\\.svelte)" +
+    "|pages/(?:Firmware|Install|Restore|Videos|Satellites|Pictures|Terminal|Pager|PagerNames|Aprs(?!Messages|Heard)\\w+)\\.svelte)" +
     "|lib/transport/(?:hidpipe|hidjob|webhid|webbluetooth)\\.ts" +
     "|assets/(?:flavours/.*|radios/(?:rt950|rt950-xl|rm08)\\.svg))$",
 );

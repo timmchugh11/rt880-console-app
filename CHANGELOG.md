@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 (the source alone so far, 2026-12-24; the newest download is 0.2.0)
+
+- **The APRS stations heard**, with firmware v0.88: the Heard stations page, read again when a station is new or heard again. No map and no distances: the radio has no position.
+- Radio Settings no longer greys the firmware's list of them (MENU 0 5 1).
+- To build it, make `../ferrite` again (`node tools/setup-ferrite.mjs`): the patch has a fifth commit.
+
 ## 0.2.0 (public beta, 2026-12-24)
 
 - **APRS messages**, with firmware v0.84: read, delete and mark as read what the radio has kept. Sending needs a firmware build that transmits; the receive-only one refuses, and the page says so.

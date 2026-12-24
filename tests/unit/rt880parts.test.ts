@@ -283,7 +283,8 @@ test("the APRS messages on a radio that sends no events: its newest asked for, t
   const { aprs } = await import("../../src/lib/aprs.svelte.ts");
   const { hasPart, RT880_NO_SECTION } = await import("../../src/lib/radios.ts");
   assert.deepEqual(["0.83.0", "0.84.0"].map((v) => hasPart("rt880", "messages", `rt880-ui v${v}`)), [false, true]);
-  assert.ok(!RT880_NO_SECTION.includes("aprs-messages") && RT880_NO_SECTION.includes("aprs-map"));
+  assert.deepEqual(["0.87.0", "0.88.0"].map((v) => hasPart("rt880", "heard", `rt880-ui v${v}`)), [false, true]);
+  assert.ok(!["aprs-messages", "aprs-heard"].some((p) => RT880_NO_SECTION.includes(p)) && RT880_NO_SECTION.includes("aprs-map"));
   await connect(RT880, "0.84.0");
   const msg = (text: string, state = "pending", inbound = false) => ({ inbound, state, state_n: 0, tries: 0, ago_s: 5, peer: "Q0ABC-9", text });
   let list = [msg("one")];
@@ -307,6 +308,45 @@ test("the APRS messages on a radio that sends no events: its newest asked for, t
   await aprs.markRead("Q0ABC-9");
   await aprs.look();
   assert.deepEqual([reads, aprs.messages[0].state], [3, "read"]);
+});
+
+test("the stations heard on a radio that sends no events: the same, from the firmware that has them on", async () => {
+  const { aprs } = await import("../../src/lib/aprs.svelte.ts");
+  const st = (call: string, times = 1) => ({ call, times, symbol: 0, symbol_name: "Car", ago_s: 5, lat: null, lon: null, course: null, speed: null, alt_m: null, path: "", comment: "" });
+  let list = [st("Q1AAA")];
+  let [reads, asked] = [0, 0];
+  for (const v of ["0.87.0", "0.88.0"]) {
+    [reads, asked] = [0, 0];
+    list = [st("Q1AAA")];
+    await connect(RT880, v);
+    link!.msgs = link!.newestMsgs = async () => ({ count: 0, messages: [] });
+    link!.heard = async () => (reads++, { count: list.length, stations: list });
+    link!.newestHeard = async () => (asked++, { count: list.length, stations: list.slice(0, 2) });
+    await aprs.refresh();
+    await aprs.look();
+    assert.deepEqual([reads, asked], [1, v === "0.88.0" ? 1 : 0]);
+  }
+  list = [st("Q1BBB"), ...list];
+  await aprs.look();
+  list = [st("Q1BBB", 2), list[1]];
+  await aprs.look();
+  await aprs.look();
+  assert.deepEqual([reads, aprs.stations.map((s) => `${s.call} ${s.times}`)], [3, ["Q1BBB 2", "Q1AAA 1"]]);
+});
+
+test("every APRS page this radio is shown is in this app's build: App.svelte draws it, and vite.config.js doesn't leave it out", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { RT880_NO_SECTION } = await import("../../src/lib/radios.ts");
+  const read = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
+  const [app, vite] = [read("src/App.svelte"), read("vite.config.js")];
+  const tabs = [...app.matchAll(/id: "(aprs-\w+)"/g)].map((m) => m[1]).filter((p) => !RT880_NO_SECTION.includes(p));
+  assert.deepEqual(tabs, ["aprs-messages", "aprs-heard"]);
+  const out = new RegExp(`^${/\|(Aprs\(\?![^)]*\)\\\\w\+)/.exec(vite)![1].replace("\\\\", "\\")}$`);
+  assert.ok(out.test("AprsMap"));
+  for (const p of tabs) {
+    assert.ok(app.includes(`{:else if page === "${p}"}`), `${p} isn't drawn for the RT-880`);
+    assert.ok(!out.test(p.replace(/(^|-)(\w)/g, (_, _d, c) => c.toUpperCase())), `${p} is left out of the build`);
+  }
 });
 
 function $snapshot<T>(v: T): T {

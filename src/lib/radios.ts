@@ -39,20 +39,20 @@ export const RADIOS: RadioCard[] = OTHER_RADIOS ? [RT950_CARD, RM08_BUILD ? RM08
 export const hasFirmwareTab = (slug: string, tab: string): boolean => slug !== "rt880" || tab === "firmware";
 
 /** What Console reads and writes beside the channels, zones and settings every radio has. */
-export type RadioPart = "positions" | "presets" | "aprs" | "quick" | "waypoints" | "dtmf" | "pager" | "channel extras" | "slot groups" | "slot letters" | "events" | "messages";
+export type RadioPart = "positions" | "presets" | "aprs" | "quick" | "waypoints" | "dtmf" | "pager" | "channel extras" | "slot groups" | "slot letters" | "events" | "messages" | "heard";
 /** The parts the RT-880's firmware has no records for (rt880-ui's app/src/link.rs: a read is a bad
  *  argument or empty, a write refused), and the zones and channel numbers it holds (its store.rs, ZONE_CAP and CH_CAP). Every other
  *  radio has them all and Ferrite's limits. A part that firmware gains comes off this list. "channel extras": a
  *  channel's APRS and Hidden marks and its own step. "slot groups": TUNE's zone and band moves. "slot letters": SLOT
  *  making a slot the active one. "events": SUBSCRIBE. "aprs" is the APRS record (MENU 0 5's settings); "messages" the APRS
- *  messages, which it has. */
+ *  messages and "heard" the stations heard, which it has. */
 const RT880_LACKS: readonly RadioPart[] = ["positions", "presets", "aprs", "quick", "waypoints", "pager", "channel extras", "slot groups", "events"];
 /** The RT-880 firmware's own version from its name ("rt880-ui v0.65.0"), "" for any other. */
 export const rt880Version = (firmware: string): string => /^rt880-ui v(\d+\.\d+\.\d+)/.exec(firmware)?.[1] ?? "";
 /** Whether this firmware has what came with `since`; a firmware of an unknown version (none connected) has it all. */
 const rt880Since = (firmware: string, since?: string): boolean => !since || !rt880Version(firmware) || atLeast(rt880Version(firmware), since);
 /** The first firmware that has a part it once lacked. */
-const RT880_SINCE: { [P in RadioPart]?: string } = { dtmf: "0.66.0", "slot letters": "0.70.0", messages: "0.84.0" };
+const RT880_SINCE: { [P in RadioPart]?: string } = { dtmf: "0.66.0", "slot letters": "0.70.0", messages: "0.84.0", heard: "0.88.0" };
 const RT880_ZONES = 24;
 const RT880_CHANNELS = 1000;
 export const hasPart = (slug: string, part: RadioPart, firmware = ""): boolean =>
@@ -62,7 +62,7 @@ export const channelLimit = (slug: string, ferrite: number): number => (slug ===
 
 /** Console's sections and pages with nothing in them for the RT-880: its firmware has none of these. */
 export const RT880_NO_SECTION: readonly string[] = [
-  ...["aprs-quick", "aprs-heard", "aprs-map", "aprs-waypoints", "aprs-contacts", "aprs-settings"],
+  ...["aprs-quick", "aprs-map", "aprs-waypoints", "aprs-contacts", "aprs-settings"],
   ...["decoders", "satellites", "sstv", "terminal", "videos"],
 ];
 

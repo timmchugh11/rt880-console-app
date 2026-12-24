@@ -38,7 +38,7 @@
   <div class="pg-bar" role="toolbar" aria-label="Heard stations">
     <div class="grp">
       <button class="btn" disabled={!connected || !!aprs.busy} onclick={() => aprs.refresh()}>Refresh</button>
-      <a class="btn" href={href("aprs-map")}>Map</a>
+      {#if !radio.rt880}<a class="btn" href={href("aprs-map")}>Map</a>{/if}
     </div>
     <input type="search" placeholder="Find a station" aria-label="Find a station" bind:value={search} />
   </div>
@@ -74,7 +74,7 @@
           {#each rows as s (s.call)}
             <tr data-call={s.call} class:fresh={s.at !== null && now - s.at < 10_000}>
               <td class="nowrap">
-                {#if s.lat !== null}<a href={mapHref({ call: s.call })} title="On the map">{s.call}</a>{:else}{s.call}{/if}
+                {#if s.lat !== null && !radio.rt880}<a href={mapHref({ call: s.call })} title="On the map">{s.call}</a>{:else}{s.call}{/if}
                 <a class="msg" href={href("aprs-messages", { to: s.call })} title={`Message ${s.call}`} aria-label={`Message ${s.call}`}>✉</a>
                 <button
                   class="graph"

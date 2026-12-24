@@ -109,12 +109,23 @@ class Aprs {
     if (this.forLink !== link && !this.busy) void this.refresh();
   }
 
-  /** A radio that sends no events (its firmware has no SUBSCRIBE) is asked for its newest messages now and
-   *  then, once its list has been read; when one is new, gone or in another state, the list is read again. */
+  /** A radio that sends no events (its firmware has no SUBSCRIBE) is asked for its newest messages and
+   *  stations now and then, once its lists have been read; when one is new, gone or in another state, that list is read
+   *  again. */
   async look() {
     const link = radio.connectedLink;
     if (!link || radio.has("events") || this.forLink !== link || !this.loaded || this.busy) return;
     try {
+      if (radio.has("heard")) {
+        const { stations } = await link.newestHeard();
+        if (stations.some((s, i) => this.stations[i]?.call !== s.call || this.stations[i].times !== s.times)) {
+          const now = Date.now();
+          const h = await link.heard();
+          if (this.busy || radio.connectedLink !== link) return;
+          this.tookHeard(h, now);
+          this.readAt = now;
+        }
+      }
       const top = await link.newestMsgs();
       const same = (m: Message, i: number) => {
         const x = this.messages[i];
@@ -140,10 +151,7 @@ class Aprs {
     this.busy = "Reading the heard list and messages";
     try {
       const now = Date.now();
-      const h = await link.heard();
-      this.heardCount = h.count;
-      this.stations = h.stations.map((s) => ({ ...s, at: atOf(s.ago_s, now) })); // APRS-4: restored rows may have no time
-      for (const s of this.stations) history.record(s, s.at); // decision 397
+      this.tookHeard(await link.heard(), now);
       const m = await link.msgs();
       this.messages = m.messages.map((x) => this.keepRead({ ...x, at: atOf(x.ago_s, now), id: nextId++ }));
       this.loaded = true;
@@ -162,6 +170,12 @@ class Aprs {
     } finally {
       this.busy = "";
     }
+  }
+
+  private tookHeard(h: { count: number; stations: Station[] }, now: number) {
+    this.heardCount = h.count;
+    this.stations = h.stations.map((s) => ({ ...s, at: atOf(s.ago_s, now) })); // APRS-4: restored rows may have no time
+    for (const s of this.stations) history.record(s, s.at); // decision 397
   }
 
   /** The radio's place: its GPS fix, else APRS's fixed position, else the radio's (MENU 0 5 5 5, 0 6 9). */

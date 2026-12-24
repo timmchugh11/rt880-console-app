@@ -1,7 +1,7 @@
 {
   "name": "rt880-console",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "description": "RT880 Console: unofficial app for the Radtel RT-880 (without GPS) running rt880-ui, made from Ferrite Console 0.9.18",

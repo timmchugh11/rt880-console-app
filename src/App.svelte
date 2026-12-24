@@ -123,7 +123,7 @@
     more.filter((p) => here(p.id) && (p.id !== "terminal" || !radio.connectedLink || (radio.connectedLink.caps & P.caps.LINE_CMDS) !== 0)),
   );
   /** Whether the radio has anything for a section or a page. */
-  const here = (id: string) => (OTHER_RADIOS && !radio.rt880) || !(RT880_NO_SECTION.includes(id) || (id === "settings-dtmf" && !radio.has("dtmf")) || (["aprs", "aprs-messages"].includes(id) && !radio.has("messages")));
+  const here = (id: string) => (OTHER_RADIOS && !radio.rt880) || !(RT880_NO_SECTION.includes(id) || (id === "settings-dtmf" && !radio.has("dtmf")) || (["aprs", "aprs-messages"].includes(id) && !radio.has("messages")) || (id === "aprs-heard" && !radio.has("heard")));
   const tabsHere = (x: Section) => (x.tabs ?? []).filter((t) => here(t.id) && (x.id !== "firmware" || hasFirmwareTab(radioPick.slug, t.id)));
   const sectionOf = (id: string) => sections.find((x) => x.id === id || x.tabs?.some((t) => t.id === id));
   const hrefOf = (x: Section) => `#/${x.tabs ? x.tabs[0].id : x.id}`;
@@ -292,7 +292,7 @@
         <Videos />
       {:else if page === "aprs-messages"}
         <AprsMessages />
-      {:else if OTHER_RADIOS && page === "aprs-heard"}
+      {:else if page === "aprs-heard"}
         <AprsHeard />
       {:else if OTHER_RADIOS && page === "aprs-map"}
         <AprsMap />
