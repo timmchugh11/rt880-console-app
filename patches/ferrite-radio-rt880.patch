@@ -1,7 +1,7 @@
-From 78d4ae882297427ceb0d7101f0337e54577940ec Mon Sep 17 00:00:00 2001
+From 860be63709bd0cbb070c5fe1dd4d5ff18bfa9b3b Mon Sep 17 00:00:00 2001
 From: timmchugh11 <timmchugh11@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 01:23:35 +0000
-Subject: [PATCH 1/2] The RT-880 as a radio a build can be for (radio-rt880)
+Subject: [PATCH 1/4] The RT-880 as a radio a build can be for (radio-rt880)
 
 ---
  crates/ferrite-app/Cargo.toml     |  1 +
@@ -151,10 +151,10 @@ index 6613b411..d8796a3f 100644
 2.50.1.windows.1
 
 
-From f9e2db2d7f440bb063b536289e2c57f48467b03f Mon Sep 17 00:00:00 2001
+From fe092e6eaa35c467a77867ee79859fd884c83c23 Mon Sep 17 00:00:00 2001
 From: timmchugh11 <timmchugh11@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 01:23:35 +0000
-Subject: [PATCH 2/2] What the RT-880 lacks of the settings menu: greyed, and
+Subject: [PATCH 2/4] What the RT-880 lacks of the settings menu: greyed, and
  fewer choices, from one table
 
 ---
@@ -361,6 +361,113 @@ index 3dd6c858..139f57d6 100644
                  Kind::Special => return false,
              };
              r.set(s, v);
+-- 
+2.50.1.windows.1
+
+
+From 2465121dc3a81dcd06e6bc851d94fd4f465078ea Mon Sep 17 00:00:00 2001
+From: timmchugh11 <timmchugh11@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 04:32:52 +0000
+Subject: [PATCH 3/4] The RT-880's APRS rows: messages and APRS mode are there,
+ the rest greyed in its own words
+
+---
+ crates/ferrite-app/src/lacks.rs | 16 ++++++++++++----
+ 1 file changed, 12 insertions(+), 4 deletions(-)
+
+diff --git a/crates/ferrite-app/src/lacks.rs b/crates/ferrite-app/src/lacks.rs
+index 06055d62..bf6259d1 100644
+--- a/crates/ferrite-app/src/lacks.rs
++++ b/crates/ferrite-app/src/lacks.rs
+@@ -11,18 +11,26 @@ type Lacks = &'static [(&'static str, &'static [&'static [u8]])];
+ const LACKS: Lacks = if MODEL.id == 0xF8 { RT880 } else { &[] };
+ 
+ const RT880: Lacks = &[
+-    ("no GPS here", &[&[2, 5], &[6, 1], &[6, 2], &[6, 3], &[6, 4], &[6, 7], &[6, 8], &[7, 5, 4]]),
++    (
++        "no GPS here",
++        &[
++            &[2, 5], &[5, 5, 2], &[5, 5, 3], &[5, 5, 4], &[5, 5, 5], &[5, 5, 6], &[5, 5, 7], &[5, 6], &[6, 1], &[6, 2], &[6, 3], &[6, 4], &[6, 7],
++            &[6, 8], &[7, 5, 4],
++        ],
++    ),
+     (
+         "not on the RT-880",
+-        &[&[3, 6], &[3, 7], &[3, 8], &[4, 2], &[4, 5], &[4, 6], &[4, 8], &[5], &[6, 9], &[7, 5, 5], &[7, 5, 6], &[8, 8, 5]],
++        &[&[3, 6], &[3, 7], &[3, 8], &[4, 2], &[4, 5], &[4, 6], &[4, 8], &[5, 7], &[5, 8], &[6, 9], &[7, 5, 5], &[7, 5, 6], &[8, 8, 5]],
+     ),
+     (
+         "not built yet",
+         &[
+-            &[1, 4], &[1, 5], &[1, 6], &[3, 4], &[4, 4], &[4, 7], &[7, 4, 5], &[7, 5, 2], &[7, 5, 3], &[7, 5, 7], &[7, 5, 8],
++            &[1, 4], &[1, 5], &[1, 6], &[3, 4], &[4, 4], &[4, 7], &[5, 1], &[5, 9], &[7, 4, 5], &[7, 5, 2], &[7, 5, 3], &[7, 5, 7], &[7, 5, 8],
+             &[7, 6], &[7, 7, 2], &[7, 7, 3], &[7, 8], &[8, 2], &[8, 3, 2], &[8, 5, 4], &[8, 8, 1], &[9, 3], &[9, 7], &[9, 9],
+         ],
+     ),
++    ("the region's", &[&[5, 4]]),
++    ("set on the radio", &[&[5, 5, 1]]), // it has no APRS record: in its own values
+     ("type it on home", &[&[3, 3]]),
+     ("always on", &[&[4, 3]]),
+     ("not proven here", &[&[7, 5, 9]]),
+@@ -94,7 +102,7 @@ mod tests {
+                 assert_eq!(groups::greyed(&app, p), Some(*why), "0 {p:?}");
+             }
+         }
+-        assert_eq!(groups::greyed(&app, &[5, 6, 1]), Some("not on the RT-880"), "a row of a group it lacks");
++        assert_eq!(groups::greyed(&app, &[5, 6, 1]), Some("no GPS here"), "a row of a group it lacks");
+         assert_eq!(groups::greyed(&app, &[1, 1]), None);
+         let mut walk = |from: u8, d: i32| {
+             app.settings_mut().tx_timeout = from;
+-- 
+2.50.1.windows.1
+
+
+From 1d99f70dc109f988cd1a6677cc823f3c5b96eeed Mon Sep 17 00:00:00 2001
+From: timmchugh11 <timmchugh11@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 04:50:38 +0000
+Subject: [PATCH 4/4] The RT-880's APRS mode is Off or On
+
+---
+ crates/ferrite-app/src/lacks.rs          | 6 ++++++
+ crates/ferrite-app/src/screens/groups.rs | 3 ++-
+ 2 files changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/crates/ferrite-app/src/lacks.rs b/crates/ferrite-app/src/lacks.rs
+index bf6259d1..27b344db 100644
+--- a/crates/ferrite-app/src/lacks.rs
++++ b/crates/ferrite-app/src/lacks.rs
+@@ -53,11 +53,17 @@ const TAKES: Takes = if MODEL.id == 0xF8 { RT880_TAKES } else { &[] };
+ const RT880_TAKES: Takes = &[
+     (&[3, 1, 2], &[6, 7, 8, 10, 11, 13]),    // 5, 6.25, 8.33, 12.5, 25, 100 kHz
+     (&[3, 1, 3], &[5, 10, 20, 50, 100]),     // 0.5, 1, 2, 5, 10 ms
++    (&[5, 3], &[0, 2]),                      // APRS mode: Off, On
+     (&[8, 1], &[1, 2, 4, 6]),                // 30, 60, 120, 180 s
+     (&[8, 5, 3], &[50, 70, 100, 150, 200]),  // ms
+     (&[8, 5, 5], &[0, 10, 30, 50, 100]),     // 0, 100, 300, 500, 1000 ms
+ ];
+ 
++/// [`step`] for a choice that goes round.
++pub(crate) fn turn(p: &[u8], v: u8, d: i32) -> Option<u8> {
++    step(p, v, d).map(|n| if n != v { n } else { step(p, v, -8 * d.signum()).unwrap_or(v) })
++}
++
+ /// The setting at `p`, at `v`, turned `d` steps where this radio takes only some of its values: the next it takes, from
+ /// one it doesn't too (a file's), stopping at the ends. None where it takes them all.
+ pub(crate) fn step(p: &[u8], v: u8, d: i32) -> Option<u8> {
+diff --git a/crates/ferrite-app/src/screens/groups.rs b/crates/ferrite-app/src/screens/groups.rs
+index 139f57d6..2a2099f9 100644
+--- a/crates/ferrite-app/src/screens/groups.rs
++++ b/crates/ferrite-app/src/screens/groups.rs
+@@ -1396,7 +1396,8 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
+             s.scope_dwell = crate::lacks::step(p, v as u8, d).unwrap_or((v + d * step).clamp(1, 100) as u8);
+         }
+         [5, 3] => {
+-            let v = cycle(app.set.aprs_select(), d, crate::settings::APRS_MODES.len());
++            let at = app.set.aprs_select();
++            let v = crate::lacks::turn(p, at, d).unwrap_or_else(|| cycle(at, d, crate::settings::APRS_MODES.len()));
+             app.set_aprs_select(v); // APRS-29.2
+         }
+         [5, 8] => {
 -- 
 2.50.1.windows.1
 

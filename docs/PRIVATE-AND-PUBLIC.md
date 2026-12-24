@@ -12,14 +12,14 @@ This app was made on a private branch (`v1`) for one person's own radio. This is
 | Program | `ferrite-console-app` | `rt880-console` | the same |
 | `.ferrite` files | opened by a double click | read and saved as before, no file association | Ferrite Console owns it |
 | Browser storage | `ferrite-console-...` | `rt880-console-...` | a page on the same address keeps its own |
-| Version | Ferrite Console's 0.9.18 | its own, 0.1.0; About says what it is from | its releases aren't Ferrite's |
+| Version | Ferrite Console's 0.9.18 | its own, 0.2.0; About says what it is from | its releases aren't Ferrite's |
 
 The formats inside saved files (`ferrite-codeplug`, `ferrite-console-channels` and so on) are unchanged, so files go both ways. **Moving from the private app:** unwritten edits, the kept radio and the page's own settings stay under the old names. Write or save them there first.
 
 ## Taken out or off
 
 - **Updates:** the desktop updater, its key, its permission and its addresses; Ferrite's release feed; any bundled Ferrite firmware. The release pages, the app's and the firmware's, are links to click.
-- **Other radios:** a build offers the RT-880 alone, and leaves out the RT-950 Pro's and the RM-08's cores and pages (install wizard, back to stock, flavours, videos, APRS, satellites, SSTV, terminal, pager, Bluetooth, USB). Ferrite's code for them is still in the repository, where taking it out would have been a rewrite, and its tests still run.
+- **Other radios:** a build offers the RT-880 alone, and leaves out the RT-950 Pro's and the RM-08's cores and pages (install wizard, back to stock, flavours, videos, APRS but for its Messages page, satellites, SSTV, terminal, pager, Bluetooth, USB). Ferrite's code for them is still in the repository, where taking it out would have been a rewrite, and its tests still run.
 - **Online data:** Near me, its map, and channel sets by region need a server; none is set. [DATA-SERVICES.md](DATA-SERVICES.md).
 - **Ferrite's project files:** the contributor agreement, the stewards' file, its AI notes, its release tools and recipes, its Discord, donation and shop links.
 

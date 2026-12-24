@@ -1042,6 +1042,13 @@ export class Link {
     return rest[1] ?? 0;
   }
 
+  /** The newest messages, as many as one answer holds, and how many there are. */
+  async newestMsgs(): Promise<{ count: number; messages: Message[] }> {
+    const m = parseMsgs(await this.ok(P.msg.MSGS, new Uint8Array([0, 0])));
+    if (!m) throw new Error("A MSGS answer didn't parse.");
+    return m;
+  }
+
   /** LINK-44: the whole heard list, newest first, paged by index. */
   heard(): Promise<{ count: number; stations: Station[] }> {
     return this.exclusive(async () => {

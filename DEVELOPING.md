@@ -37,7 +37,7 @@ npm run tauri build -- --no-bundle   # the program alone
 - Addresses of your own (a release page, a data or tile server): `.env.example`. All are empty by default. [docs/DATA-SERVICES.md](docs/DATA-SERVICES.md).
 - After a change of dependencies: `python tools/thirdparty.py` writes `public/THIRD-PARTY-LICENSES.md` again.
 - The installers aren't signed, and there is no updater. Tauri's CLI downloads its installer tools (NSIS, WiX) the first time.
-- Windows with Rust's GNU host instead: MSYS2's `mingw-w64-ucrt-x86_64-gcc` on the PATH. The program then needs the `WebView2Loader.dll` beside it; the installer has it. This is how 0.1.0 was built and tried.
+- Windows with Rust's GNU host instead: MSYS2's `mingw-w64-ucrt-x86_64-gcc` on the PATH. The program then needs the `WebView2Loader.dll` beside it; the installer has it. This is how the released installers were built and tried.
 - The app's version is in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`. `core/` and `wasm/` keep Ferrite Console's.
 
 ## Test

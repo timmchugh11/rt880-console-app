@@ -55,6 +55,8 @@ export const when = (at: number | null) =>
     : new Date(at).toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 let nextId = 1;
+/** A radio that sends no events is asked for its newest messages this often while a page is open. */
+const LOOK_MS = 3000;
 
 /** A message to us by station (any case) and text: how a read on this side is remembered (LINK-52.1). */
 const readKey = (m: { peer: string; text: string }) => `${m.peer.toUpperCase()}\n${m.text}`;
@@ -84,9 +86,11 @@ class Aprs {
     if (this.users++ === 0) {
       const stopWant = radio.want("aprs", 1 | 2);
       const stopEvents = radio.onEvents((ev, gap) => this.onEvent(ev, gap));
+      const looking = setInterval(() => void this.look(), LOOK_MS);
       this.release = () => {
         stopWant();
         stopEvents();
+        clearInterval(looking);
       };
     }
     return () => {
@@ -103,6 +107,29 @@ class Aprs {
     const link = radio.connectedLink;
     if (!link) return;
     if (this.forLink !== link && !this.busy) void this.refresh();
+  }
+
+  /** A radio that sends no events (its firmware has no SUBSCRIBE) is asked for its newest messages now and
+   *  then, once its list has been read; when one is new, gone or in another state, the list is read again. */
+  async look() {
+    const link = radio.connectedLink;
+    if (!link || radio.has("events") || this.forLink !== link || !this.loaded || this.busy) return;
+    try {
+      const top = await link.newestMsgs();
+      const same = (m: Message, i: number) => {
+        const x = this.messages[i];
+        const read = x?.state === "read" && m.state === "unread"; // read here a moment ago, the radio not told yet
+        return !!x && x.inbound === m.inbound && x.peer === m.peer && x.text === m.text && x.tries === m.tries && (x.state === m.state || read);
+      };
+      if (top.count === this.messages.length && top.messages.every(same)) return;
+      const now = Date.now();
+      const m = await link.msgs();
+      if (this.busy || radio.connectedLink !== link) return;
+      this.messages = m.messages.map((x) => this.keepRead({ ...x, at: atOf(x.ago_s, now), id: nextId++ }));
+      this.readAt = now;
+    } catch {
+      // the next look asks again
+    }
   }
 
   async refresh() {

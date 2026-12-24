@@ -28,9 +28,10 @@ Nothing in the RT-880's bootloader says which RT-880 it is, so the app can't tel
 - **Channels and zones:** read, edit, write, with a backup and a list of changes first. CHIRP CSV in and out.
 - **Settings:** the radio's own menu, by number and name.
 - **Firmware:** update a radio that runs rt880-ui, first install, and recover. The app has no firmware in it: get the file from [its releases](https://github.com/timmchugh11/rt880-firmware/releases).
+- **APRS messages** (firmware v0.84 on): read and delete those the radio has kept. Writing one needs the firmware build that transmits; the released one receives only.
 - **Files:** one `.ferrite` file holds channels, zones and settings, in the same format as Ferrite Console's.
 
-It never keys the radio, and never writes its calibration or bootloader. It asks no server for anything: no updates, no maps, no statistics. [docs/DATA-SERVICES.md](docs/DATA-SERVICES.md) has what could be turned on in a build of your own.
+It never keys the radio, with one exception: a message you send from the Messages page goes out by the radio's own APRS rules, if its firmware can transmit and APRS mode is on. It never writes its calibration or bootloader. It asks no server for anything: no updates, no maps, no statistics. [docs/DATA-SERVICES.md](docs/DATA-SERVICES.md) has what could be turned on in a build of your own.
 
 ## Run it
 

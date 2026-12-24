@@ -189,7 +189,7 @@
         <span class="dim left" class:over={left < 0}>{left}</span>
         <button class="btn primary" type="submit" disabled={!connected || sending || !to.trim() || !text}>Send</button>
       </form>
-      {#if note}<p class="note" role="note">{note}{#if note.startsWith("Queued")} The radio sends it by its own rules (path, power, retries); Dry TX holds the PA if it's on.{/if}</p>{/if}
+      {#if note}<p class="note" role="note">{note}{#if note.startsWith("Queued")} The radio sends it by its own rules (path, power, retries){#if !radio.rt880}; Dry TX holds the PA if it's on{/if}.{/if}</p>{/if}
       {#if sendError}<p class="pg-banner">{sendError}</p>{/if}
     </section>
   </div>

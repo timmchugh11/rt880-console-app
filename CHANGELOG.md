@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0 (public beta, 2026-12-24)
+
+- **APRS messages**, with firmware v0.84: read, delete and mark as read what the radio has kept. Sending needs a firmware build that transmits; the receive-only one refuses, and the page says so.
+- Radio Settings shows the RT-880's APRS rows, and says why the others are grey. There is no list of stations heard yet: the firmware doesn't keep one.
+
 ## 0.1.0 (public beta, December 2026)
 
 The first version made for others. It comes from a private one for a single radio, which came from Ferrite Console 0.9.18; the private history isn't published.

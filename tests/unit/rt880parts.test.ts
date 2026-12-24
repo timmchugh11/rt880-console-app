@@ -279,6 +279,36 @@ test("the Event Log on a radio that sends no events: asked for its newest record
   assert.deepEqual([reads, activity.held, activity.error], [2, 4, ""]);
 });
 
+test("the APRS messages on a radio that sends no events: its newest asked for, the list read again only when it changed", async () => {
+  const { aprs } = await import("../../src/lib/aprs.svelte.ts");
+  const { hasPart, RT880_NO_SECTION } = await import("../../src/lib/radios.ts");
+  assert.deepEqual(["0.83.0", "0.84.0"].map((v) => hasPart("rt880", "messages", `rt880-ui v${v}`)), [false, true]);
+  assert.ok(!RT880_NO_SECTION.includes("aprs-messages") && RT880_NO_SECTION.includes("aprs-map"));
+  await connect(RT880, "0.84.0");
+  const msg = (text: string, state = "pending", inbound = false) => ({ inbound, state, state_n: 0, tries: 0, ago_s: 5, peer: "Q0ABC-9", text });
+  let list = [msg("one")];
+  let reads = 0;
+  link!.heard = async () => ({ count: 0, stations: [] });
+  link!.msgs = async () => (reads++, { count: list.length, messages: list });
+  link!.newestMsgs = async () => ({ count: list.length, messages: list.slice(0, 2) });
+  await aprs.look();
+  assert.equal(reads, 0, "not before the page has read it");
+  await aprs.refresh();
+  await aprs.look();
+  assert.equal(reads, 1);
+  list = [msg("one", "acked")];
+  await aprs.look();
+  await aprs.look();
+  assert.deepEqual([reads, aprs.messages[0].state], [2, "acked"]);
+  list = [msg("two", "unread", true), ...list];
+  await aprs.look();
+  assert.deepEqual([reads, aprs.messages.map((m) => m.text)], [3, ["two", "one"]]);
+  // read here: not taken for a change while the radio hasn't heard of it
+  await aprs.markRead("Q0ABC-9");
+  await aprs.look();
+  assert.deepEqual([reads, aprs.messages[0].state], [3, "read"]);
+});
+
 function $snapshot<T>(v: T): T {
   return JSON.parse(JSON.stringify(v));
 }

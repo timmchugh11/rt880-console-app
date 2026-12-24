@@ -13,6 +13,12 @@ use std::path::Path;
 /// What the firmware greys and Console does set.
 const IN_CONSOLE: &str = "set in Console";
 
+/// What the firmware's row at `p` is to Console, greyed there for `why`: the SSID is among the radio's own values, which
+/// Console doesn't write.
+fn here<'a>(p: &[u8], why: Option<&'a str>) -> Option<&'a str> {
+    if p == [5, 5, 1] { Some("set on the radio") } else { why.filter(|w| *w != IN_CONSOLE) }
+}
+
 /// One of the firmware's sources, or None (said) where it isn't there.
 fn firmware(file: &str) -> Option<String> {
     let at = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().flat_map(|a| ["rt880-firmware", "rt880-ui"].map(|r| a.join(r).join("app/src").join(file))).find(|f| f.exists());
@@ -44,7 +50,7 @@ fn rows(src: &str) -> BTreeMap<Vec<u8>, Option<String>> {
         };
         let mut rest = body.split_once("];").unwrap().0;
         let mut i = 0u8;
-        while let Some((at, how)) = ["set(\"", "open(\"", "grey(\"", "Ent { name: \""].iter().filter_map(|k| Some((rest.find(k)?, *k))).min() {
+        while let Some((at, how)) = ["set(\"", "open(\"", "grey(\"", "Ent { name: \"", "Row { name: \""].iter().filter_map(|k| Some((rest.find(k)?, *k))).min() {
             rest = literal(&rest[at + how.len() - 1..]).unwrap().1;
             let why = (how == "grey(\"").then(|| {
                 let w = rest.strip_prefix(", ").unwrap();
@@ -67,7 +73,7 @@ fn lacks_what_the_firmware_greys() {
     assert!(rows.len() > 80, "{} rows", rows.len());
     let mut wrong = Vec::new();
     for (p, why) in &rows {
-        let why = why.as_deref().filter(|w| *w != IN_CONSOLE);
+        let why = here(p, why.as_deref());
         if lacked(p) != why {
             wrong.push(format!("0 {p:?}: the firmware {why:?}, Ferrite's crates {:?}", lacked(p)));
         }
@@ -78,7 +84,7 @@ fn lacks_what_the_firmware_greys() {
             wrong.push(format!("0 {p:?} {name}: not in the firmware's menu"));
             continue;
         };
-        if lacked(&p) != why.as_deref().filter(|w| *w != IN_CONSOLE) {
+        if lacked(&p) != here(&p, why.as_deref()) {
             wrong.push(format!("0 {p:?} {name}: the firmware {why:?}, Ferrite's crates {:?}", lacked(&p)));
         }
     }
@@ -119,7 +125,7 @@ fn choices_are_the_firmwares() {
 fn lacked_settings_are_read_only() {
     let rec = record_of(&Settings::DEFAULT);
     let ex: Extras = [("0 1 1", "A+B"), ("0 7 7 1", "Level 1"), ("0 7 5 5", "Packet"), ("acars.own.1", "")].map(|(k, v)| (k.to_string(), v.to_string())).into();
-    for (id, why) in [("0 5 3", "not on the RT-880"), ("0 5 5 1", "not on the RT-880"), ("0 7 5 5", "not on the RT-880"), ("0 1 4", "not built yet"), ("0 6 1", "no GPS here"), ("xb.power", "not built yet"), ("acars.own.1", "not on the RT-880")] {
+    for (id, why) in [("0 5 4", "the region's"), ("0 5 5 1", "set on the radio"), ("0 7 5 5", "not on the RT-880"), ("0 1 4", "not built yet"), ("0 6 1", "no GPS here"), ("xb.power", "not built yet"), ("acars.own.1", "not on the RT-880")] {
         let i = item(&rec, &ex, id);
         assert_eq!((i.kind, i.note.as_str(), i.changed, i.choices.len()), (Kind::Readonly, why, false, 0), "{id}");
         assert!(set(&rec, &ex, id, "1").unwrap_err().contains(why), "{id}");
@@ -128,6 +134,20 @@ fn lacked_settings_are_read_only() {
     let noted: Vec<&str> = v.groups.iter().filter(|g| !g.note.is_empty()).map(|g| g.path.as_str()).collect();
     assert_eq!(noted, ["0 9", "owner"], "SSB patch and About, and the card's own; no way to a page it hasn't got");
     assert_eq!(item(&rec, &ex, "0 6 5").kind, Kind::Pick, "Time zone: Console sets it");
+    // Console opened on a radio with APRS mode on: what a setting is, is learnt from the first record seen (a thread's own)
+    let (r, x) = (record_of(&Settings { aprs_mode: true, ..Settings::DEFAULT }), ex.clone());
+    std::thread::spawn(move || {
+        let i = item(&r, &x, "0 5 3");
+        assert_eq!((i.kind, i.value.as_str(), i.choices.join(",")), (Kind::Pick, "On", "Off,On".into()));
+        assert!(!settings_of(&set(&r, &x, "0 5 3", "Off").unwrap().0).aprs_mode);
+    })
+    .join()
+    .unwrap();
+    let on = set(&rec, &ex, "0 5 3", "On").unwrap().0;
+    assert!(settings_of(&on).aprs_mode, "APRS mode, from firmware 0.84");
+    assert!(!settings_of(&set(&on, &ex, "0 5 3", "Off").unwrap().0).aprs_mode, "and off again");
+    let named = set(&on, &ex, "0 8 6 1", "Q0TEST").unwrap().0;
+    assert!(!settings_of(&set(&named, &ex, "0 5 3", "Off").unwrap().0).aprs_mode, "with a callsign too");
 }
 
 /// A value the radio doesn't take (a file's) stays among the choices, in its place, and steps from there.

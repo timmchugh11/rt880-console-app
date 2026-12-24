@@ -1047,7 +1047,8 @@ fn learn(rec: &[u8]) {
                         let (vals, _) = sc.walk(&with_call(s), &p, name);
                         sc.load(&with_call(s));
                         let cur = sc.get(&p, name).value;
-                        if let Some(alt) = vals.iter().find(|v| **v != cur) {
+                        // (0 5 3's KISS is the one value the link keeps: `set` and `view` see to it)
+                        if let Some(alt) = vals.iter().find(|v| **v != cur && !(p == [5, 3] && *v == "KISS")) {
                             if let Some(n) = sc.step_to(&with_call(s), &p, name, alt) {
                                 let want = record_of(&n);
                                 let old = with_call(s);
