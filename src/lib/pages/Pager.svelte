@@ -106,7 +106,7 @@
         {#if capcode !== null}
           <p class="named" data-named>
             {#if nameOf(capcode)}Capcode {capcode} is named “{nameOf(capcode)}” on the radio's pages.{:else}Capcode {capcode} has no name.{/if}
-            <button class="btn quiet" onclick={() => nameIt(capcode!)}>{nameOf(capcode) ? "Rename…" : "Name it…"}</button>
+            {#if radio.has("pager")}<button class="btn quiet" onclick={() => nameIt(capcode!)}>{nameOf(capcode) ? "Rename…" : "Name it…"}</button>{/if}
           </p>
         {/if}
         <table class="tbl" aria-label="Pages">

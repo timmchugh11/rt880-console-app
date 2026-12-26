@@ -26,6 +26,7 @@ import {
   type SatsFile,
 } from "./core";
 import type { Link } from "./link";
+import { HAS_SAT_LIST } from "./edition";
 import { radio } from "./radio.svelte";
 import { radioPlace } from "./radioplace";
 import { library } from "./library.svelte";
@@ -102,7 +103,7 @@ class Satellites {
   /** "Keep satellites up to date" (SAT-21), on to start. */
   #auto = $state(storedAuto());
   get auto() {
-    return this.#auto;
+    return HAS_SAT_LIST && this.#auto;
   }
   set auto(v: boolean) {
     this.#auto = v;
@@ -147,9 +148,9 @@ class Satellites {
   /** The link each connect's check ran for (once a connection). */
   private syncedFor: Link | null = null;
 
-  /** A radio is connected: it takes satellites (LINK-63). */
+  /** A radio is connected: it takes satellites (LINK-63; the RT-880's from the firmware that has them). */
   get supported(): boolean {
-    return !!radio.connectedLink;
+    return !!radio.connectedLink && radio.has("satellites");
   }
 
   /** sats.json (once; again by `loadFile(true)`). */
@@ -160,6 +161,7 @@ class Satellites {
     try {
       await loadCore();
       this.rebuildCustom();
+      if (!HAS_SAT_LIST) return (this.file = { built: 0, built_text: "", licence: "", attribution: "", sats: [], skipped: [] });
       const { text, kept } = await sites.client.sats();
       const f = satsParse(text);
       this.fileText = text;
@@ -362,7 +364,7 @@ class Satellites {
     await link.writeRecords(P.what.SAT, [{ index: P.satAll, record: new Uint8Array() }, ...records.map((record, index) => ({ index, record }))]);
     await link.writeRecords(P.what.SAT_INFO, [{ index: 0, record: satInfoRecord(decl, stamp, nowS()) }]);
     await this.readOn(link);
-    return pos ? `declination ${declText(decl)} at ${pos.from}` : "no declination (the radio has no position: set one in Near me, or MENU 0 6 9)";
+    return pos ? `declination ${declText(decl)} at ${pos.from}` : "no declination (the radio has no position: set one on the radio, MENU 0 6 9)";
   }
 
   /** Writes the list to the radio (the page's Write). */
@@ -375,7 +377,7 @@ class Satellites {
     this.notice = "";
     radio.busy = this.busy = `Writing ${rows.length} satellites`;
     try {
-      const how = await this.writeOn(link, this.records(rows), f.built);
+      const how = await this.writeOn(link, this.records(rows), f.built || nowS());
       this.heldFor = link;
       this.notice = `Wrote ${rows.length} ${rows.length === 1 ? "satellite" : "satellites"} and set the radio's clock; ${how}.`;
     } catch (e) {
@@ -397,7 +399,7 @@ class Satellites {
     let busy = false;
     try {
       await loadCore();
-      // The RT-880 has no satellites and no clock of its own, and takes the time
+      // The RT-880 has no clock of its own, and takes the time, its firmware with satellites or not
       if ((this.supported || radio.model?.update === "rt880") && this.setClock) {
         try {
           const c = clockOf(await link.ok(P.msg.CLOCK));

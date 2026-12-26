@@ -7,7 +7,7 @@ export const TILES = TILES_URL;
 /** No server given; or opened from disk (the single-file build): OpenStreetMap's tile policy refuses pages with no
  * Referer. The map goes without its background there (markers, the circle and picks still work). */
 export const NO_TILES = !TILES || (typeof location !== "undefined" && location.protocol === "file:");
-export const ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+export const ATTRIBUTION = TILES_URL ? '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' : "";
 
 // The parts of Leaflet Console's maps use (APRS › Map, the Add channels "near me" map).
 export type LatLng = [number, number];

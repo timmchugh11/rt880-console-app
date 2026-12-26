@@ -12,6 +12,9 @@ export const canLocate = typeof navigator !== "undefined" && (macApp() || !!navi
 
 let asked: Promise<Here> | null = null;
 
+/** Whether it was asked, and not refused, this session. */
+export const located = () => asked !== null;
+
 /** This computer's position; rejects with why not (refused, none in time, none at all). */
 export function here(): Promise<Here> {
   asked ??= (async () => {

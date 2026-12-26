@@ -18,6 +18,7 @@ use crate::settings::{
     with_call, Extras, Item, Kind, Scratch, NOT_A_VALUE, RADIO_ONLY,
 };
 use ferrite_app::aprs::{AprsCfg, SB_LIMITS, SB_N, SB_PRESETS};
+use ferrite_app::lacks::lacked;
 use ferrite_app::settings::Settings;
 use ferrite_core::link::{msg, what};
 use serde::{Deserialize, Serialize};
@@ -43,6 +44,12 @@ thread_local! {
     /// list's first choice), found once.
     static IN_RECORD: RefCell<Option<Vec<Leaf>>> = const { RefCell::new(None) };
     static ELSEWHERE: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
+}
+
+/// What was found once is found again: the RT-880 has a GPS receiver after all, or hasn't.
+pub(crate) fn forget() {
+    IN_RECORD.with(|c| *c.borrow_mut() = None);
+    ELSEWHERE.with(|c| *c.borrow_mut() = None);
 }
 
 fn scratch<R>(f: impl FnOnce(&mut Scratch) -> R) -> R {
@@ -228,7 +235,11 @@ fn view_of(settings_rec: &[u8], rec: &[u8], ex: &Extras) -> View {
             let Some((_, first)) = paths.iter().find(|x| x.0 == p) else { continue };
             sc.load(&s);
             let got = sc.get(&p, name);
-            let (kind, mut choices, hint, note) = classify(sc, &s, &p, name, &got.value);
+            let (mut kind, mut choices, mut hint, mut note) = classify(sc, &s, &p, name, &got.value);
+            // What the RT-880 hasn't got (rule 13): its row, read only, with the reason
+            if let Some(why) = lacked(&p) {
+                (kind, hint, note) = (Kind::Readonly, String::new(), why.into());
+            }
             // a round list from its own first (as on a fresh radio), not from where the knob was
             if kind == Kind::Pick {
                 if let Some(i) = choices.iter().position(|c| c == first) {
@@ -254,8 +265,10 @@ fn view_of(settings_rec: &[u8], rec: &[u8], ex: &Extras) -> View {
             items.extend(reply_items(rec));
             items.push(retries_item(rec));
             // APRS-24.2: Smart beacon's values under its preset row, as the radio's page has them
-            let at = items.iter().position(|i| i.id == SB_PRESET).map_or(items.len(), |i| i + 1);
-            items.splice(at..at, sb_items(rec, s.units));
+            if lacked(&[5, 6, 6]).is_none() {
+                let at = items.iter().position(|i| i.id == SB_PRESET).map_or(items.len(), |i| i + 1);
+                items.splice(at..at, sb_items(rec, s.units));
+            }
         }
         sc.aprs = None;
         sc.term = None;
@@ -501,6 +514,7 @@ fn set_whole(settings_rec: &[u8], rec: &[u8], ex: &Extras, id: &str, value: &str
         return set_retries(&s, rec, ex, value.trim()); // APRS-13.6
     }
     let p = parse_path(id).filter(|p| p[0] == 5).ok_or_else(|| format!("{id}: not an APRS setting"))?;
+    lacked(&p).map_or(Ok(()), |why| Err(format!("{id}: {why}")))?;
     let name = path_name(&p).ok_or_else(|| format!("{id}: not a setting"))?;
     let value = value.trim();
     let term = term_items();

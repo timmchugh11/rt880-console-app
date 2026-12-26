@@ -2,13 +2,15 @@
   // The Firmware page on the RT-880 (rt880update.svelte.ts): a slot image
   // (.bin) through the RT-880's stock bootloader. Install from a radio that runs rt880-ui (REBOOT, no PTT); a first
   // install and Recover with no session (PTT held at power-on, or a radio left in the bootloader): there nothing can
-  // say which radio it is, so the owner does. Then its channel names' fonts, which the file has
-  // too; a radio without them is told here, and they can go in by themselves.
+  // say which radio it is, so the owner does. Then its channel names' fonts and some of its
+  // screens, which the file has too; a radio without them is told here, and they can go in by themselves.
   import { untrack } from "svelte";
   import { radio } from "../radio.svelte";
-  import { PLAIN } from "../rt880fonts";
+  import { FONTS, PLAIN, type Part } from "../rt880fonts";
+  import { PAGES } from "../rt880pages";
   import { rt880update as U } from "../rt880update.svelte";
   import { bridgeEnabled } from "../transport/bridge";
+  import { saveLine } from "../download";
   import { APP_NAME, FIRMWARE_NAME, FIRMWARE_URL } from "../edition";
 
   const bridge = bridgeEnabled();
@@ -19,15 +21,17 @@
   const pct = $derived(U.total ? Math.round((U.done * 100) / U.total) : 0);
   const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`;
   const title = $derived(
-    ({ rebooting: "Restarting into the bootloader", waiting: "Waiting for the bootloader", erasing: "Erasing", sending: "Sending", restarting: "Starting the new firmware", fonts: "Channel-name fonts", done: U.unchecked === null ? "Done" : "Installed, not checked", failed: "Stopped" } as Record<string, string>)[U.stage] ?? "",
+    ({ rebooting: "Restarting into the bootloader", waiting: "Waiting for the bootloader", erasing: "Erasing", sending: "Sending", restarting: "Starting the new firmware", fonts: "Channel-name fonts", pages: "Some of its screens", copying: "Saving a copy", done: U.unchecked === null ? "Done" : "Installed, not checked", failed: "Stopped" } as Record<string, string>)[U.stage] ?? "",
   );
 
   /** The cable is still this job's. */
   const holds = $derived(U.holding && radio.phase === "updating");
-  const noFonts = $derived(connected && !!U.radioFonts && !U.radioFonts.good && !U.running);
+  const noFonts = $derived(connected && U.lacks(FONTS) && !U.running);
+  const noPages = $derived(connected && U.lacks(PAGES) && !U.running);
+  const whence = (p: Part) => (U.fits(p) ? "The chosen file has them." : "Choose the file its firmware came in, then press Write what is missing.");
   $effect(() => {
-    if (connected) untrack(() => void U.lookFonts());
-    else U.radioFonts = null;
+    if (connected) untrack(() => void U.lookParts());
+    else U.forget();
   });
 
   async function pick(e: Event) {
@@ -50,7 +54,7 @@
       {#if U.check}
         <dt>It is</dt>
         <dd data-k="what">
-          {U.check.ours ? `${FIRMWARE_NAME} ${U.check.version ?? "(version unknown)"}` : `another image (not ${FIRMWARE_NAME})`}, {kb(U.check.file_len)}, {U.check.sealed ? "checksum good" : `crc32 ${U.check.crc32}`}{U.check.fonts === "file" ? ", with its channel-name fonts" : ""}
+          {U.check.ours ? `${FIRMWARE_NAME} ${U.check.version ?? "(version unknown)"}` : `another image (not ${FIRMWARE_NAME})`}, {kb(U.check.file_len)}, {U.check.sealed ? "checksum good" : `crc32 ${U.check.crc32}`}{U.check.fonts === "file" ? ", with its channel-name fonts" : ""}{U.check.pages_for ? `${U.check.fonts === "file" ? " and" : ", with"} some of its screens` : ""}
         </dd>
       {/if}
     </dl>
@@ -61,7 +65,10 @@
       <p class="warn" data-k="file-no-fonts">This file has no channel-name fonts in it: {PLAIN} after it, unless the radio has them already.</p>
     {/if}
     {#if noFonts}
-      <p class="warn" data-k="no-fonts">The radio's channel-name fonts are missing: {PLAIN}. {U.canFonts ? "The chosen file has them." : "Choose the file its firmware came in, then press Write the fonts."}</p>
+      <p class="warn" data-k="no-fonts">The radio's channel-name fonts are missing: {PLAIN}. {whence(FONTS)}</p>
+    {/if}
+    {#if noPages}
+      <p class="warn" data-k="no-pages">Some of the radio's screens are missing: they say "Page missing" until they are written. {whence(PAGES)}</p>
     {/if}
     {#if U.check && !U.check.ours && !U.check.problems.length}
       <label class="confirm" data-k="other">
@@ -73,10 +80,10 @@
       <input bind:this={input} type="file" accept=".bin" hidden onchange={pick} />
       <button class="btn" disabled={U.running} onclick={() => input.click()}>Choose a .bin…</button>
       <button class="btn primary" data-k="install" disabled={!connected || !U.canSend || U.running} onclick={() => U.install()}>Install</button>
-      {#if noFonts}<button class="btn" data-k="fonts" disabled={!U.canFonts} onclick={() => U.installFonts()}>Write the fonts</button>{/if}
+      {#if noFonts || noPages}<button class="btn" data-k="missing" disabled={!U.canParts} onclick={() => U.installParts()}>Write what is missing</button>{/if}
       {#if !connected && !U.running && !holds}<span class="sub">Connect a radio that runs {FIRMWARE_NAME} over the cable to update it. For any other, see First install and Recover below.</span>{/if}
     </div>
-    <p class="sub hint">Over the cable: the radio restarts into its bootloader by itself, no PTT, about 50 s. Only the firmware area is written, and the channel names' fonts in their own place: channels and settings stay, and the bootloader and calibration are never touched.</p>
+    <p class="sub hint">Over the cable: the radio restarts into its bootloader by itself, no PTT, about two minutes in all. Only the firmware area is written, and the channel names' fonts and some of its screens in places of their own: channels and settings stay, and the bootloader and calibration are never touched.</p>
     <p class="sub hint" data-k="no-way-back"><strong>Going back to Radtel's firmware</strong> takes Radtel's own update program and firmware file, with PTT held at power-on. {APP_NAME} has neither and can't read the old firmware out of the radio, so get both before you install. It should work, but nobody has tried it from {FIRMWARE_NAME} yet.</p>
     <p class="sub hint"><a href={FIRMWARE_URL} target="_blank" rel="noopener">{FIRMWARE_NAME} releases ↗</a></p>
   </section>
@@ -84,7 +91,7 @@
   {#if U.stage !== "pick" && U.stage !== "ready"}
     <section class="card" data-k="rt880-progress" aria-live="polite">
       <h2>{title}</h2>
-      {#if U.stage === "erasing" || U.stage === "sending" || (U.stage === "fonts" && U.total)}
+      {#if U.stage === "erasing" || U.stage === "sending" || ((U.stage === "fonts" || U.stage === "pages" || U.stage === "copying") && U.total)}
         <progress max={U.total} value={U.done}></progress>
         <p class="sub">{pct}%</p>
       {/if}
@@ -96,6 +103,23 @@
           <button class="btn primary" data-k="again" disabled={!U.canSend} onclick={() => U.again()}>Try again</button>
           <button class="btn quiet" data-k="let-go" onclick={() => U.letGo()}>Let go of the cable</button>
         {:else if U.stage === "failed" && U.holding}<span class="sub" data-k="use-recover">The cable was let go. To go on, use First install and Recover below.</span>{/if}
+      </div>
+    </section>
+  {/if}
+
+  {#if U.old && connected}
+    {@const n = U.old.at.length}
+    <section class="card" data-k="old-data">
+      <h2>There is already some data in their place</h2>
+      <p class="sub">
+        Where {FIRMWARE_NAME} keeps {U.old.these.join(" and ")}, the radio already has {n === 1 ? "a block" : `${n} blocks`} of 4 KB with data in {n === 1 ? "it" : "them"}, {n === 1 ? "" : "the first "}at
+        <span class="fname">0x{Math.min(...U.old.at).toString(16)}</span>. It may be settings or records that were saved on the radio before {FIRMWARE_NAME} was installed: installing doesn't clear them. A write that was cut short can leave some too.
+      </p>
+      <p class="sub hint">{APP_NAME} doesn't write over it unasked. If you replace it, it is gone from the radio, so save a copy first ({APP_NAME} can't put it back). {FIRMWARE_NAME}'s own channels and settings are kept somewhere else and stay, and the calibration is never touched. If you leave it, the radio still works, without what belongs there.</p>
+      <div class="row">
+        <button class="btn" data-k="old-save" disabled={U.running} onclick={() => U.saveOld()}>Save a copy…</button>
+        <button class="btn danger" data-k="old-replace" disabled={!U.copied || !U.canParts} onclick={() => U.replaceOld()}>Replace it</button>
+        {#if U.copied}<span class="sub" data-k="old-saved">{saveLine(U.copied, "Saved")}</span>{/if}
       </div>
     </section>
   {/if}
@@ -180,6 +204,10 @@
     align-items: flex-start;
     margin-top: 10px;
     cursor: pointer;
+  }
+  .btn.danger {
+    border-color: var(--red);
+    color: var(--red);
   }
   progress {
     width: 100%;

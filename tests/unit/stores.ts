@@ -7,6 +7,7 @@ import { initSync } from "../../src/core-wasm/core.js";
 
 registerHooks({
   resolve(spec, ctx, next) {
+    if (spec === "virtual:embedded") return { url: "data:text/javascript,export default {}", shortCircuit: true }; // vite.config.js: the single file's
     if (spec.startsWith(".") && ctx.parentURL?.includes("/src/lib/"))
       for (const end of [".ts", "/index.ts"]) {
         const u = new URL(spec + end, ctx.parentURL);

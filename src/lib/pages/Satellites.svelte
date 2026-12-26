@@ -9,8 +9,9 @@
   import { loadCore, P, satNextPasses, type SatCustomTp, type SatPass, type SatRow, type SatTp } from "../core";
   import { twoWay } from "../satpicks";
   import SatMap from "../components/SatMap.svelte";
+  import { HAS_DATA, HAS_MAP, HAS_SAT_LIST, OTHER_RADIOS } from "../edition";
   import { library } from "../library.svelte";
-  import { canLocate, here } from "../here";
+  import { canLocate, here, located } from "../here";
   import { passShort } from "../satpass";
 
   let coreUp = $state(false);
@@ -44,15 +45,17 @@
   // SAT-23: passes over the Near me place, else over this computer (decision 398)
   let mine = $state<{ lat: number; lon: number } | null>(null);
   let locNote = $state("");
+  // RT880 Console asks where the computer is only when told to (docs/DATA-SERVICES.md)
+  let ask = $state(OTHER_RADIOS || located());
   $effect(() => {
-    if (!library.place && !mine && !locNote && canLocate)
+    if (ask && !library.place && !mine && !locNote && canLocate)
       here().then(
         (p) => (mine = p),
         (e) => (locNote = (e as Error).message),
       );
   });
   const place = $derived(library.place ?? mine);
-  const placeNote = $derived(!place && canLocate && !locNote ? "Finding where you are…" : locNote);
+  const placeNote = $derived(!place && canLocate && !ask ? "Press Use my location for its passes over you." : !place && canLocate && !locNote ? "Finding where you are…" : locNote);
   // each satellite's next pass (the tables' column), again each minute
   const next = $derived.by(() => {
     const m = new Map<number, SatPass | null>();
@@ -68,6 +71,7 @@
     return d === 0 ? "today" : d === 1 ? "1 day" : `${d} days`;
   };
   const retryPlace = () => {
+    ask = true;
     locNote = "";
   };
   const show = (id: number) => {
@@ -98,7 +102,7 @@
   // where the radio stands against the list
   const radioState = $derived.by(() => {
     if (!connected) return "Connect a radio to put your picks on it.";
-    if (!satellites.held) return supported ? "Reading the radio's satellites…" : "This radio's firmware has no satellites over the link: update Ferrite.";
+    if (!satellites.held) return supported ? "Reading the radio's satellites…" : "This radio's firmware has no satellites over the link: update it.";
     const held = satellites.held;
     if (!held.length) return "The radio holds no satellites yet: Write puts your picks on it.";
     const listed = satellites.toWrite;
@@ -165,14 +169,16 @@
         title="Write the satellite list to the radio, with its clock and the magnetic declination at its position">Write to radio</button
       >
     </div>
+    {#if HAS_SAT_LIST}
+      <div class="grp">
+        <button class="btn quiet" disabled={satellites.loadingFile} onclick={() => satellites.loadFile(true)} title="Fetch the satellite list again">Reload list</button>
+      </div>
+    {/if}
     <div class="grp">
-      <button class="btn quiet" disabled={satellites.loadingFile} onclick={() => satellites.loadFile(true)} title="Fetch the satellite list again">Reload list</button>
-    </div>
-    <div class="grp">
-      <label class="check" title="On each connect, a radio holding satellites gets fresh elements when the list is newer (at most once a day)">
+      {#if HAS_SAT_LIST}<label class="check" title="On each connect, a radio holding satellites gets fresh elements when the list is newer (at most once a day)">
         <input type="checkbox" checked={satellites.auto} onchange={(e) => (satellites.auto = e.currentTarget.checked)} />
         Keep satellites up to date
-      </label>
+      </label>{/if}
       <label class="check" title="On each connect, the radio's clock is set from this computer (a radio loses its clock when switched off), unless it already has GPS time">
         <input type="checkbox" checked={satellites.setClock} onchange={(e) => (satellites.setClock = e.currentTarget.checked)} />
         Set the radio's clock on connect
@@ -185,6 +191,8 @@
       <span>{satellites.busy}…</span>
     {:else if satellites.loadingFile}
       <span>Loading the satellite list…</span>
+    {:else if file && !HAS_SAT_LIST}
+      <span data-k="no-list">This app asks no server, so it has no list of satellites: add yours from its orbit elements (a TLE), and paste fresh ones when its data age turns amber.</span>
     {:else if file}
       <span
         >List of {file.built_text}{satellites.fileKept ? " (the copy kept on this computer: the server couldn't be reached)" : ""}: {file.sats.length} satellites an FM handheld can work{satellites.customRows.length
@@ -199,7 +207,7 @@
       <span
         >Picked for the radio: <b>{satellites.pickedIds.length} of {max}</b>{satellites.picksChanged
           ? " (your picks)"
-          : " (to start: the two-way satellites and your own; receive-only ones are off until you tick them)"}.</span
+          : HAS_SAT_LIST ? " (to start: the two-way satellites and your own; receive-only ones are off until you tick them)" : ""}.</span
       >
       {#if satellites.picksChanged}<button class="btn quiet" onclick={() => satellites.resetPicks()} title="Pick the two-way satellites and your own again, following the list as it changes">Back to the default picks</button>{/if}
       <button class="btn quiet" onclick={() => openForm()} disabled={formOpen && editing === null}>Add your own satellite</button>
@@ -258,13 +266,15 @@
       <p class="sub small" data-k="pass-place">
         {#if place}
           Passes over {library.place ? "the Near me place" : "this computer's location"} ({place.lat.toFixed(2)}, {place.lon.toFixed(2)}).
+        {:else if canLocate && !ask}
+          <button class="btn quiet" onclick={retryPlace}>Use my location</button> It stays on this computer.
         {:else if placeNote && placeNote !== "Finding where you are…"}
           No passes: {placeNote}
           {#if canLocate}<button class="btn quiet" onclick={retryPlace}>Try again</button>{/if}
         {:else if canLocate}
           Finding where you are, for the passes…
         {:else}
-          No passes: set a place in Channels › Add channels › Near me.
+          No passes: {HAS_DATA ? "set a place in Channels › Add channels › Near me" : "this computer doesn't say where it is"}.
         {/if}
       </p>
     </section>
@@ -281,7 +291,7 @@
           >
           <tbody>
             {#each rows as { s, only } (s.id)}
-              <tr class="pickable" class:shown={onMap?.id === s.id} data-sat={s.id} title="Show on the map" onclick={() => show(s.id)}>
+              <tr class="pickable" class:shown={onMap?.id === s.id} data-sat={s.id} title={HAS_MAP ? "Show on the map" : "Show where it is"} onclick={() => show(s.id)}>
                 <td class="pick" onclick={(e) => e.stopPropagation()}
                   >{#if !only}<input
                       type="checkbox"
@@ -322,10 +332,10 @@
       {/if}
       <p class="sub small">
         Tick the satellites to put on the radio: it keeps {max}. Click a satellite to show it on the map. Only 2 m and 70 cm FM and APRS transponders are listed: the radio works nothing else. Data age: how old its orbit
-        data is; passes drift as it ages, and Reload list fetches fresh data. Writing keeps each satellite's own settings on the radio (trim, FD/HD, transponder, power).
+        data is; passes drift as it ages{HAS_SAT_LIST ? ", and Reload list fetches fresh data" : ""}. Writing keeps each satellite's own settings on the radio (trim, FD/HD, transponder, power).
       </p>
-      {#if file}<p class="dim small">{file.attribution} {file.licence}.</p>{/if}
-    {:else if !satellites.fileError}
+      {#if file && HAS_SAT_LIST}<p class="dim small">{file.attribution} {file.licence}.</p>{/if}
+    {:else if !satellites.fileError && !file}
       <p class="sub">Loading…</p>
     {/if}
   </section>

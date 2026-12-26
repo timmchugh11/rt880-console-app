@@ -16,10 +16,17 @@
 //! the slot image and then Ferrite's own part (ferrite_core::part: NAMES). The bootloader gets the image alone; the
 //! firmware, once it runs, takes the part through DATA_WRITE ([`font_writes`]; `src/lib/rt880fonts.ts`), in its own area
 //! alone. Without it the radio works, its names in the plain font.
+//!
+//! **Some of its screens** (its pages; firmware from v0.89) are there too, after the fonts in the file: [`PAGES`], the
+//! length and the CRC-32 of the rest (u32 each), then the part. That is a table, 16 bytes a page (the image's own CRC-32 as
+//! its trailer has it, the page's CRC-32, where it goes, its length), and the pages. They go in as the fonts do
+//! ([`page_writes`]; `src/lib/rt880pages.ts`). Without them the radio works, those screens saying "Page missing".
+//! Those that don't fit in the first place (v0.90 on) follow in the file, a second place's part of its own: [`MORE`].
 
 use crate::ffw::part_header;
 use crate::link::data;
 use crate::model::{MODELS, RT880};
+use core::ops::Range;
 use ferrite_core::part::{FORMAT, HEADER, NAMES};
 use serde::Serialize;
 
@@ -59,7 +66,24 @@ const TAG_AT: [usize; 2] = [0x3E0, 0x7E0];
 /// (rt880-ui's app/src/fonts.rs). An image without it has them built in.
 pub const WANTS: &[u8] = b"RT880FNT";
 /// The free part of the RT-880's SPI flash that rt880-ui lives in: no font write is made outside it, whatever a radio says.
-const OURS: core::ops::Range<u32> = 0x0D_8000..0x10_0000;
+const OURS: Range<u32> = 0x0D_8000..0x10_0000;
+/// What the pages' part starts with in a file: this, its length and its CRC-32.
+pub const PAGES: &[u8] = b"RT880PGS";
+const FRAME: usize = 16;
+/// What a further place's part starts with, in the file and on the flash, where it says whose the place is: this, the build
+/// (as in the table), where it goes, the length and the CRC-32 of the rest (u32 each).
+pub const MORE: &[u8] = b"RT880PG2";
+const MORE_HEAD: usize = 24;
+/// Where the pages go, and nowhere else: from v0.90 on, the table's place first (rt880-ui's app/src/overlay.rs: PLACES). The last
+/// is where v0.89 had all of its own.
+pub const PLACES: [Range<u32>; 3] = [0x3D_D000..0x3F_F000, 0x34_3000..0x35_2000, PAGES_V089];
+const PAGES_V089: Range<u32> = 0x0C_6000..0x0D_2000;
+/// The one of them `at` is in.
+fn pages_area(at: u32) -> Range<u32> {
+    PLACES.iter().find(|r| r.contains(&at)).unwrap_or(&PLACES[0]).clone()
+}
+/// The least a pages' part can be: one entry of its table.
+const ENTRY: usize = 16;
 
 /// The channel names' fonts, as a file has them.
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]
@@ -90,6 +114,10 @@ pub struct Checked {
     pub fonts: Fonts,
     /// The build its fonts must be for, when they aren't built in.
     pub fonts_for: Option<String>,
+    /// The build its pages are for (the image's own CRC-32); None: the file has none.
+    pub pages_for: Option<String>,
+    /// The further places its pages go to, after the table's.
+    pub pages_more: Vec<u32>,
     pub sp: String,
     pub reset: String,
     pub problems: Vec<String>,
@@ -103,9 +131,16 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
-/// The slot image, and the name fonts that follow it (nothing: none).
-fn split(bin: &[u8]) -> (&[u8], &[u8]) {
-    bin.split_at(bin.len().min(IMAGE))
+/// The slot image, the name fonts that follow it, and the pages after them with their frame (nothing: none).
+fn split(bin: &[u8]) -> (&[u8], &[u8], &[u8]) {
+    let (slot, rest) = bin.split_at(bin.len().min(IMAGE));
+    let (fonts, pages) = rest.split_at(find(rest, PAGES).unwrap_or(rest.len()));
+    (slot, fonts, pages)
+}
+
+/// The CRC-32 in a slot image's trailer: its build, for its pages.
+fn stamp(slot: &[u8]) -> u32 {
+    word(slot, IMAGE - TRAILER_LEN + 16)
 }
 
 /// The build an image's fonts must be for; None: built in.
@@ -131,34 +166,120 @@ fn part_problem(part: &[u8], build: &str) -> Option<&'static str> {
     }
 }
 
-/// A checked file's name fonts (its bytes after the slot image; empty: none).
+/// The pages' parts in a file, each with where it goes: the table's, then a further place's with its head. None: cut short, or
+/// something else after them.
+fn page_parts(framed: &[u8]) -> Option<Vec<(u32, &[u8])>> {
+    let rest = framed.get(FRAME..).filter(|r| r.len() >= ENTRY)?;
+    let (first, mut rest) = rest.split_at_checked(word(framed, 8) as usize).filter(|(f, _)| f.len() >= ENTRY)?;
+    // (v0.89's file: its table leads there, and it knew no further places)
+    let table = if rest.is_empty() && PAGES_V089.contains(&word(first, 8)) { PAGES_V089 } else { PLACES[0].clone() };
+    let mut parts = vec![(table.start, first)];
+    while !rest.is_empty() {
+        let head = rest.get(..MORE_HEAD).filter(|h| h.starts_with(MORE))?;
+        let (part, after) = rest.split_at_checked(MORE_HEAD.checked_add(word(head, 16) as usize)?)?;
+        parts.push((word(head, 12), part));
+        rest = after;
+    }
+    Some(parts)
+}
+
+/// Why `framed` isn't the pages for the image `slot` (None: it is).
+fn pages_problem(framed: &[u8], slot: &[u8]) -> Option<&'static str> {
+    use crate::firmware::crc32;
+    const CUT: Option<&str> = Some("its screens are cut short");
+    let Some(parts) = page_parts(framed) else { return CUT };
+    let (start, first) = parts[0];
+    if first.len() > pages_area(start).len() {
+        return CUT;
+    }
+    // each place once, in their order: the last is written last
+    let place = |&(at, p): &(u32, &[u8])| PLACES[1..].iter().position(|r| r.start == at && p.len() <= r.len());
+    if parts[1..].iter().any(|p| place(p).is_none()) || !parts[1..].is_sorted_by(|a, b| place(a) < place(b)) {
+        return Some("some of its screens go to a place this Console doesn't know: it needs a newer one");
+    }
+    if word(framed, 12) != crc32(first) || parts[1..].iter().any(|(_, p)| word(p, 20) != crc32(&p[MORE_HEAD..])) {
+        return Some("its screens are damaged");
+    }
+    if word(first, 0) != stamp(slot) || parts[1..].iter().any(|(_, p)| word(p, 8) != stamp(slot)) {
+        return Some("its screens are for another build of the firmware");
+    }
+    // every page the table names is in the file, whole; the table ends where the first of them begins
+    let (mut k, mut end) = (0, first.len());
+    while k + ENTRY <= end {
+        let [build, crc, at, len] = [0, 4, 8, 12].map(|i| word(first, k + i));
+        let page = parts.iter().find_map(|(a, p)| {
+            let from = at.checked_sub(*a)? as usize;
+            p.get(from..from.checked_add(len as usize)?)
+        });
+        if build != stamp(slot) || len == 0 || page.is_none_or(|p| crc32(p) != crc) {
+            return Some("its screens and their list don't belong together");
+        }
+        if pages_area(start).contains(&at) {
+            end = end.min((at - start) as usize);
+        }
+        k += ENTRY;
+    }
+    None
+}
+
+/// A checked file's name fonts (empty: none).
 pub fn fonts(bin: &[u8]) -> &[u8] {
     split(bin).1
 }
 
-/// The raw writes (DATA_WRITE's payloads, LINK-60) that put `part` where the radio says its fonts go, `at`, with `room` for
-/// them: the whole place erased, the header's sector last (stopped before that, it still says whose it is; stopped after, it
-/// is blank, so the next try finds nobody else's there), then 64 bytes at a time but what stays erased. The firmware reads each back.
-pub fn font_writes(part: &[u8], at: u32, room: u32) -> Result<Vec<Vec<u8>>, String> {
-    let len = part.len() as u32;
-    let end = at.checked_add(room).filter(|&end| at >= OURS.start && end <= OURS.end && at % data::SECTOR == 0);
-    if end.is_none() || len > room {
-        return Err(format!("the radio gives {room} bytes at {at:#08x} for its fonts: not a place for them"));
+/// A checked file's pages, the table's place alone, without their frame (empty: none).
+pub fn pages(bin: &[u8]) -> &[u8] {
+    page_parts(split(bin).2).map_or(&[], |p| p[0].1)
+}
+
+/// The raw writes that put the name fonts where the radio says they go ([`writes`]).
+pub fn font_writes(part: &[u8], at: u32, room: u32, known: bool) -> Result<Vec<Vec<u8>>, String> {
+    writes(part, at, room, known, OURS, "fonts")
+}
+
+/// A place as the radio gives it: where, how much, and whether what is there is this firmware's own.
+pub type Place = (u32, u32, bool);
+
+/// The same for a checked file's pages, the table's place first: `places` has each that the file has something for.
+pub fn pages_writes(bin: &[u8], places: &[Place]) -> Result<Vec<Vec<u8>>, String> {
+    let parts = page_parts(split(bin).2).unwrap_or_default();
+    if parts.is_empty() || parts.len() != places.len() || parts[1..].iter().zip(&places[1..]).any(|(p, r)| p.0 != r.0) {
+        return Err("the radio gives other places for its screens than the file".into());
+    }
+    let all = parts.iter().zip(places).map(|((_, part), &(at, room, known))| page_writes(part, at, room, known));
+    Ok(all.collect::<Result<Vec<_>, _>>()?.concat())
+}
+
+/// The same for one place's part of the pages.
+pub fn page_writes(part: &[u8], at: u32, room: u32, known: bool) -> Result<Vec<Vec<u8>>, String> {
+    writes(part, at, room, known, pages_area(at), "screens")
+}
+
+/// The raw writes (DATA_WRITE's payloads, LINK-60) that put `part` at `at`, with `room` for it, inside `area` alone. What is
+/// there is this firmware's own (`known`): the whole place erased, the first sector last, as that one says whose it is. Else
+/// all but the first sector is blank already, and that one alone is erased: the power lost in an erase leaves noise, which
+/// further on would have nothing to say whose it is. So the next try can go on from a stop anywhere. Then 64 bytes at a
+/// time but what stays erased. The firmware reads each back.
+fn writes(part: &[u8], at: u32, room: u32, known: bool, area: Range<u32>, what: &str) -> Result<Vec<Vec<u8>>, String> {
+    let end = at.checked_add(room).filter(|&end| at >= area.start && end <= area.end && at.is_multiple_of(data::SECTOR));
+    if end.is_none() || part.len() > room as usize {
+        return Err(format!("the radio gives {room} bytes at {at:#08x} for its {what}: not a place for them"));
     }
     let frame = |op: u8, a: u32, d: &[u8]| [&[op][..], &a.to_le_bytes(), d].concat();
-    let erase = (at..at + room).step_by(data::SECTOR as usize).rev().map(|a| frame(data::ERASE, a, &[]));
+    let erased = if known { room } else { data::SECTOR.min(room) };
+    let erase = (at..at + erased).step_by(data::SECTOR as usize).rev().map(|a| frame(data::ERASE, a, &[]));
     let program = part.chunks(data::PROGRAM_MAX).enumerate().filter(|(_, d)| d.iter().any(|&b| b != 0xFF));
     Ok(erase.chain(program.map(|(i, d)| frame(data::PROGRAM, at + (i * data::PROGRAM_MAX) as u32, d))).collect())
 }
 
 /// Checks a file: a slot image (a `.bin` for 0x08002800, up to 246 KB; shorter ones are padded with 0xFF), and the name
-/// fonts after it when it has them.
+/// fonts and the pages after it when it has them.
 pub fn check(file: &[u8]) -> Checked {
-    let (mut bin, part) = split(file);
+    let (mut bin, part, mut framed) = split(file);
     let fonts_for = fonts_for(bin);
     // bytes after a slot that doesn't say it has fonts elsewhere: not a slot image at all
     if fonts_for.is_none() {
-        bin = file;
+        (bin, framed) = (file, &[]);
     }
     let mut problems = Vec::new();
     let (mut sp, mut reset) = (0, 0);
@@ -218,6 +339,10 @@ pub fn check(file: &[u8]) -> Checked {
             Fonts::File
         }
     };
+    let pages_for = (!framed.is_empty()).then(|| format!("{:08X}", stamp(bin)));
+    if pages_for.is_some() {
+        problems.extend(pages_problem(framed, bin).map(String::from));
+    }
     let mut slot = bin.to_vec();
     slot.resize(IMAGE.max(bin.len()), 0xFF);
     Checked {
@@ -230,13 +355,15 @@ pub fn check(file: &[u8]) -> Checked {
         sealed,
         fonts,
         fonts_for,
+        pages_more: if pages_for.is_some() { page_parts(framed).map_or(vec![], |p| p[1..].iter().map(|p| p.0).collect()) } else { vec![] },
+        pages_for,
         sp: format!("{sp:#010x}"),
         reset: format!("{reset:#010x}"),
         problems,
     }
 }
 
-/// The image the bootloader gets: the file's slot image, padded with 0xFF to the whole slot, without the fonts after it.
+/// The image the bootloader gets: the file's slot image, padded with 0xFF to the whole slot, without what is after it.
 /// The check's problems when it can't.
 pub fn image(bin: &[u8]) -> Result<Vec<u8>, Vec<String>> {
     let c = check(bin);
@@ -420,31 +547,224 @@ mod tests {
         assert!(check(&f).problems[0].contains("damaged") && image(&f).is_err());
     }
 
+    /// The pages' part for the image `img`, as rt880-ui's build writes it, and its frame.
+    fn pages_sample(img: &[u8]) -> (Vec<u8>, Vec<u8>) {
+        let (part, _) = pages_in(img, PLACES[0].start, 0);
+        (framed(&part), part)
+    }
+
+    /// The table's place at `at`, and the second's part with the last `more` of the four pages.
+    fn pages_in(img: &[u8], at: u32, more: usize) -> (Vec<u8>, Vec<u8>) {
+        pages_to(img, at, more, &PLACES[1])
+    }
+
+    /// The same, `far` instead of the second place.
+    fn pages_to(img: &[u8], at: u32, more: usize, far: &Range<u32>) -> (Vec<u8>, Vec<u8>) {
+        let sizes = [1960usize, 3790, 1460, 3421];
+        let (mut table, mut body, mut second) = (Vec::new(), vec![0; 64], vec![0; MORE_HEAD]);
+        for (k, n) in sizes.into_iter().enumerate() {
+            let p: Vec<u8> = (0..n).map(|i| ((i * 41) ^ n ^ (i >> 6)) as u8).collect();
+            let (to, start) = if k + more < 4 { (&mut body, at) } else { (&mut second, far.start) };
+            for w in [stamp(img), crate::firmware::crc32(&p), start + to.len() as u32, n as u32] {
+                table.extend_from_slice(&w.to_le_bytes());
+            }
+            to.extend(p);
+            to.resize(to.len().next_multiple_of(4), 0xFF);
+        }
+        body[..64].copy_from_slice(&table);
+        sealed_at(&mut second, stamp(img), far.start);
+        (body, second)
+    }
+
+    /// The second place's head as it has to be for what follows it.
+    fn sealed(second: &mut [u8], build: u32) {
+        sealed_at(second, build, PLACES[1].start)
+    }
+
+    fn sealed_at(second: &mut [u8], build: u32, at: u32) {
+        let crc = crate::firmware::crc32(&second[MORE_HEAD..]);
+        let len = (second.len() - MORE_HEAD) as u32;
+        second[..8].copy_from_slice(MORE);
+        for (k, w) in [build, at, len, crc].into_iter().enumerate() {
+            second[8 + 4 * k..12 + 4 * k].copy_from_slice(&w.to_le_bytes());
+        }
+    }
+
+    fn framed(part: &[u8]) -> Vec<u8> {
+        [PAGES, &(part.len() as u32).to_le_bytes(), &crate::firmware::crc32(part).to_le_bytes(), part].concat()
+    }
+
     #[test]
-    fn the_font_writes_fill_the_radios_place_and_no_other() {
-        let part = part_sample("f4a1e85");
-        let w = font_writes(&part, 0x0F_4000, 0x8000).unwrap();
-        let mut mem = vec![0u8; 0x8000];
-        for p in &w {
-            let a = (u32::from_le_bytes(p[1..5].try_into().unwrap()) - 0x0F_4000) as usize;
+    fn a_file_with_pages_after_its_fonts() {
+        let (img, part) = (wants_sample("f4a1e85"), part_sample("f4a1e85"));
+        let (pf, p) = pages_sample(&img);
+        let f = [&img[..], &part, &pf].concat();
+        let c = check(&f);
+        assert!(c.problems.is_empty(), "{:?}", c.problems);
+        assert_eq!((c.fonts, c.pages_for, c.file_len), (Fonts::File, Some(format!("{:08X}", stamp(&img))), f.len()));
+        assert_eq!((image(&f).unwrap(), fonts(&f), pages(&f)), (img.clone(), &part[..], &p[..]));
+        // a file without them, and pages with no fonts before them
+        let c = check(&f[..IMAGE + part.len()]);
+        assert_eq!((c.problems.len(), c.pages_for, pages(&f[..IMAGE + part.len()]).len()), (0, None, 0));
+        let c = check(&[&img[..], &pf].concat());
+        assert_eq!((c.problems.len(), c.fonts, c.pages_for.is_some()), (0, Fonts::Missing, true));
+
+        let why = |pf: &[u8]| check(&[&img[..], &part, pf].concat()).problems.join("; ");
+        for n in [8, 15, 16, 31, 32, pf.len() - 1] {
+            assert_eq!(why(&pf[..n]), "its screens are cut short", "{n}");
+        }
+        assert!(why(&pf[..7]).contains("fonts are cut short"), "their mark is cut");
+        assert_eq!(why(&[&pf[..], &[0]].concat()), "its screens are cut short");
+        assert_eq!(why(&framed(&[&p[..], &[0; 0x2_0000]].concat())), "its screens are cut short", "more than their place");
+        let mut d = pf.clone();
+        d[5000] ^= 1;
+        assert_eq!(why(&d), "its screens are damaged");
+        let mut other = p.clone();
+        other[0] ^= 1;
+        assert_eq!(why(&framed(&other)), "its screens are for another build of the firmware");
+        // the fonts before them are looked at still, and an image with its own fonts takes nothing after it
+        assert!(check(&[&img[..], &part[..part.len() - 1], &pf].concat()).problems[0].contains("fonts are cut short"));
+        let c = check(&[&sealed_sample()[..], &pf].concat());
+        assert!(c.problems[0].contains("more than the slot") && c.pages_for.is_none());
+        // one page's entry changed, the part's own sum right
+        for (at, by) in [(4, 1), (16 + 8, 4), (32 + 12, 1), (48, 1)] {
+            let mut d = p.clone();
+            d[at] ^= by;
+            assert_eq!(why(&framed(&d)), "its screens and their list don't belong together", "{at}");
+        }
+        // v0.89's, in its own place
+        let (old, _) = pages_in(&img, PAGES_V089.start, 0);
+        assert_eq!(why(&framed(&old)), "");
+        assert_eq!(why(&framed(&[&old[..], &[0; 0xC000]].concat())), "its screens are cut short");
+    }
+
+    #[test]
+    fn a_file_with_pages_for_a_second_place() {
+        let (img, part) = (wants_sample("f4a1e85"), part_sample("f4a1e85"));
+        let (first, second) = pages_in(&img, PLACES[0].start, 2);
+        let file = |a: &[u8], b: &[u8]| [&img[..], &part, &framed(a), b].concat();
+        let f = file(&first, &second);
+        let c = check(&f);
+        assert_eq!((c.problems, c.pages_more, pages(&f)), (vec![], vec![0x34_3000], &first[..]));
+        assert_eq!(check(&file(&pages_in(&img, PLACES[0].start, 0).0, &[])).pages_more, vec![0u32; 0]);
+
+        let why = |a: &[u8], b: &[u8]| check(&file(a, b)).problems.join("; ");
+        for n in [1, 8, 23, 24, second.len() - 1] {
+            assert_eq!(why(&first, &second[..n]), "its screens are cut short", "{n}");
+        }
+        assert_eq!(why(&first, &[&second[..], &[0]].concat()), "its screens are cut short");
+        assert_eq!(why(&first, &[]), "its screens and their list don't belong together", "none of the second place's");
+        let with = |f: &dyn Fn(&mut Vec<u8>)| {
+            let mut s = second.clone();
+            f(&mut s);
+            why(&first, &s)
+        };
+        assert_eq!(with(&|s| s[100] ^= 1), "its screens are damaged");
+        assert_eq!(with(&|s| sealed(s, stamp(&img) ^ 1)), "its screens are for another build of the firmware");
+        assert!(with(&|s| (s[100] ^= 1, sealed(s, stamp(&img))).1).contains("don't belong together"));
+        for at in [0u32, 0x28_0000, 0x34_2000, 0x34_4000, 0x3D_D000] {
+            assert!(with(&|s| s[12..16].copy_from_slice(&at.to_le_bytes())).contains("needs a newer one"), "{at:#x}");
+        }
+        assert!(why(&first, &[&second[..], &second].concat()).contains("needs a newer one"));
+        assert!(with(&|s| (s.resize(0xF001, 0), sealed(s, stamp(&img))).1).contains("needs a newer one"), "more than its place");
+
+        // the writes: the table's place, then the second's, whatever is known of each
+        let rooms = [PLACES[0].len() as u32, PLACES[1].len() as u32];
+        for known in [[true, true], [true, false], [false, true], [false, false]] {
+            let places = [(PLACES[0].start, rooms[0], known[0]), (PLACES[1].start, rooms[1], known[1])];
+            let w = pages_writes(&f, &places).unwrap();
+            let split = w.iter().position(|p| PLACES[1].contains(&word(p, 1))).unwrap();
+            for (k, (w, part)) in [(&w[..split], &first), (&w[split..], &second)].into_iter().enumerate() {
+                let mut mem = vec![if known[k] { 0 } else { 0xFF }; PLACES[k].len()];
+                written(&mut mem, PLACES[k].start, w);
+                assert!(mem[..part.len()] == part[..] && mem[part.len()..].iter().all(|&b| b == 0xFF));
+            }
+        }
+        // the places aren't those of the file
+        let a = (PLACES[0].start, rooms[0], true);
+        for places in [&[][..], &[a], &[a, a], &[a, (0x34_4000, 0xE000, true)], &[a, (0x34_3000, 0xF000, true), (0x34_3000, 0xF000, true)], &[a, (0x34_3000, 0x1_0000, true)]] {
+            assert!(pages_writes(&f, places).is_err(), "{places:x?}");
+        }
+        // all of them in the second
+        let (first, second) = pages_in(&img, PLACES[0].start, 4);
+        assert_eq!((why(&first, &second), first.len()), (String::new(), 64));
+    }
+
+    /// The third place, where v0.89 had its own: what is for it there, beside v0.89's own file.
+    #[test]
+    fn a_file_with_pages_for_the_third_place() {
+        let (img, part) = (wants_sample("f4a1e85"), part_sample("f4a1e85"));
+        let file = |a: &[u8], b: &[u8]| [&img[..], &part, &framed(a), b].concat();
+        // the last ones there; all of them, the first page too (a table as v0.89's, which had no further places)
+        for more in [1, 4] {
+            let (first, third) = pages_to(&img, PLACES[0].start, more, &PLACES[2]);
+            let f = file(&first, &third);
+            assert_eq!((check(&f).problems, check(&f).pages_more, pages(&f)), (vec![], vec![0x0C_6000], &first[..]), "{more}");
+            let places = [(PLACES[0].start, PLACES[0].len() as u32, false), (0x0C_6000, 0xC000, true)];
+            let w = pages_writes(&f, &places).unwrap();
+            let split = w.iter().position(|p| PLACES[2].contains(&word(p, 1))).unwrap();
+            assert!(w[..split].iter().all(|p| PLACES[0].contains(&word(p, 1))) && w[split..].iter().all(|p| PLACES[2].contains(&word(p, 1))), "written last");
+            let mut mem = vec![0; 0xC000];
+            written(&mut mem, 0x0C_6000, &w[split..]);
+            assert!(mem[..third.len()] == third[..] && mem[third.len()..].iter().all(|&b| b == 0xFF));
+        }
+        // in all three; the last two in the wrong order; one of them twice
+        let (first, second) = pages_in(&img, PLACES[0].start, 1);
+        let spare = pages_to(&img, PLACES[0].start, 1, &PLACES[2]).1;
+        let after = |b: &[&[u8]]| check(&file(&first, &b.concat())).problems.join("; ");
+        assert_eq!((after(&[&second, &spare]), after(&[&second])), (String::new(), String::new()));
+        for b in [[&spare[..], &second], [&spare, &spare], [&second, &second]] {
+            assert!(after(&b).contains("needs a newer one"));
+        }
+    }
+
+    /// `mem` (at `at`) after the writes `w`: NOR flash, a byte programmed only once erased.
+    fn written(mem: &mut [u8], at: u32, w: &[Vec<u8>]) {
+        for p in w {
+            let a = (word(p, 1) - at) as usize;
             match p[0] {
                 data::ERASE => mem[a..a + 4096].fill(0xFF),
                 _ => {
                     let d = &p[5..];
-                    assert!(p[0] == data::PROGRAM && d.len() <= data::PROGRAM_MAX && a / 256 == (a + d.len() - 1) / 256);
+                    assert!(p[0] == data::PROGRAM && !d.is_empty() && d.len() <= data::PROGRAM_MAX && a / 256 == (a + d.len() - 1) / 256);
                     assert!(mem[a..a + d.len()].iter().all(|&b| b == 0xFF), "erased first");
                     mem[a..a + d.len()].copy_from_slice(d);
                 }
             }
         }
-        assert_eq!(mem[..part.len()], part);
-        assert_eq!(w.iter().filter(|p| p[0] == data::ERASE).count(), 8, "the whole place");
-        assert_eq!(w[7], [&[data::ERASE][..], &0x0F_4000u32.to_le_bytes()].concat(), "the header's sector is erased last");
-        assert!(w.iter().all(|p| p.len() > 5 || p[0] == data::ERASE));
-        // a radio that names another place is not written: the calibration, stock's data, too small, misaligned, wrapping
-        for (at, room) in [(0, 0x8000), (0x1000, 0x8000), (0x28_0000, 0x8000), (0x0F_4000, 0x4000), (0x0F_4100, 0x8000), (0x0F_C000, 0x8000), (0xFFFF_F000, 0x8000)] {
-            assert!(font_writes(&part, at, room).is_err(), "{at:#x}+{room:#x}");
+    }
+
+    type Writes = fn(&[u8], u32, u32, bool) -> Result<Vec<Vec<u8>>, String>;
+
+    #[test]
+    fn the_writes_fill_the_radios_place_and_no_other() {
+        let (_, pages) = pages_sample(&wants_sample("f4a1e85"));
+        for (writes, part, at, room) in [
+            (font_writes as Writes, part_sample("f4a1e85"), 0x0F_4000u32, 0x8000u32),
+            (page_writes, pages.clone(), PLACES[0].start, PLACES[0].len() as u32),
+            (page_writes, pages.clone(), PLACES[1].start, PLACES[1].len() as u32),
+            (page_writes, pages, 0x0C_6000, 0xC000),
+        ] {
+            let erases = |w: &[Vec<u8>]| w.iter().filter(|p| p[0] == data::ERASE).map(|p| word(p, 1)).collect::<Vec<_>>();
+            // over this firmware's own: the whole place, the sector that says whose it is last
+            let w = writes(&part, at, room, true).unwrap();
+            let mut mem = vec![0u8; room as usize];
+            written(&mut mem, at, &w);
+            assert!(mem[..part.len()] == part && mem[part.len()..].iter().all(|&b| b == 0xFF));
+            assert_eq!(erases(&w), (at..at + room).step_by(4096).rev().collect::<Vec<_>>());
+            // where nothing says so, the rest blank: the first sector alone
+            let w = writes(&part, at, room, false).unwrap();
+            let mut mem = [vec![0u8; 4096], vec![0xFF; room as usize - 4096]].concat();
+            written(&mut mem, at, &w);
+            assert!(mem[..part.len()] == part);
+            assert_eq!((erases(&w), w[0][0]), (vec![at], data::ERASE));
+            // a radio that names another place is not written: the calibration, stock's data, too small, misaligned, wrapping
+            for (a, r) in [(0, room), (0x1000, room), (0x28_0000, room), (at, 0x2000), (at + 0x100, room), (at + 0x1_8000, room), (0xFFFF_F000, room)] {
+                assert!(writes(&part, a, r, true).is_err() && writes(&part, a, r, false).is_err(), "{a:#x}+{r:#x}");
+            }
         }
+        // nor the one in the other's
+        assert!(font_writes(&[0; 64], 0x0C_6000, 0x8000, true).is_err() && page_writes(&[0; 64], 0x0F_4000, 0x8000, true).is_err());
     }
 
     #[test]

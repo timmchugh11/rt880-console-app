@@ -1068,6 +1068,17 @@ fn learn(rec: &[u8]) {
     CLASS.with(|c| *c.borrow_mut() = map);
 }
 
+/// Whether the RT-880 whose settings are shown has a GPS receiver (the RT-880G): the rows it then has are
+/// found again. Nothing on any other radio.
+pub fn rt880_gps(there: bool) {
+    if ferrite_core::model::NO_GPS && ferrite_app::lacks::no_gps() == there {
+        ferrite_app::lacks::set_gps(there);
+        CLASS.with(|c| c.borrow_mut().clear());
+        TERM.with(|c| *c.borrow_mut() = None);
+        crate::aprs_settings::forget();
+    }
+}
+
 /// The record (and the terminal-backed settings' values, `ex`) as the radio's menu shows them, grouped as MENU 0
 /// groups them. MENU 0 5's terminal-backed settings are APRS Settings' ([`crate::aprs_settings`]).
 pub fn view(rec: &[u8], ex: &Extras) -> View {
@@ -1184,8 +1195,8 @@ pub fn view(rec: &[u8], ex: &Extras) -> View {
         let a = format!("On APRS Settings (Tools › APRS › APRS Settings): {}.", on_aprs.join(", "));
         *n = if n.is_empty() { a } else { format!("{a} {n}") };
     }
-    groups.push(own_page(crate::crossband::group(&s), XB)); // not in the menu tree: its start page's (MENU 0 3 4)
-    groups.push(own_page(crate::acars_own::group(ex), ACARS)); // ACARS-3.2: their own record (LINK-74), not the menu tree's
+    groups.push(own_page(crate::crossband::group(&s), lacked_page(XB))); // not in the menu tree: its start page's (MENU 0 3 4)
+    groups.push(own_page(crate::acars_own::group(ex), lacked_page(ACARS))); // ACARS-3.2: their own record (LINK-74), not the menu tree's
     groups.push(GroupView {
         path: "owner".into(),
         name: "Owner card".into(),
@@ -1200,9 +1211,14 @@ pub fn view(rec: &[u8], ex: &Extras) -> View {
 const XB: &[u8] = &[3, 4];
 const ACARS: &[u8] = &[3, 8];
 
-/// `g`, the settings of the menu's page `p`: read only, with the reason, on a radio without that page (rule 13).
-fn own_page(mut g: GroupView, p: &[u8]) -> GroupView {
-    if let Some(why) = ferrite_app::lacks::lacked(p) {
+/// Why this radio hasn't the settings of the menu's page `p`, if it hasn't.
+fn lacked_page(p: &[u8]) -> Option<&'static str> {
+    ferrite_app::lacks::lacked(p).or(ferrite_app::lacks::NO_OWN_ACARS.filter(|_| p == ACARS))
+}
+
+/// `g`, the settings of a page of the menu: read only, with the reason, on a radio without them (rule 13).
+fn own_page(mut g: GroupView, why: Option<&'static str>) -> GroupView {
+    if let Some(why) = why {
         for i in &mut g.items {
             (i.kind, i.note) = (Kind::Readonly, why.into());
             i.choices.clear();
@@ -1214,7 +1230,7 @@ fn own_page(mut g: GroupView, p: &[u8]) -> GroupView {
 
 /// Whether this radio has the menu's page `p`, whose setting `id` is being changed, or why not.
 fn has_page(id: &str, p: &[u8]) -> Result<(), String> {
-    ferrite_app::lacks::lacked(p).map_or(Ok(()), |why| Err(format!("{id}: {why}")))
+    lacked_page(p).map_or(Ok(()), |why| Err(format!("{id}: {why}")))
 }
 
 /// One setting changed: the menu's `set` (the knob walked to it, with the radio's checks), the terminal's `set` for

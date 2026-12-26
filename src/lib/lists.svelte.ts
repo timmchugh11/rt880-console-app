@@ -374,12 +374,15 @@ const bare = (w: Waypoint): Waypoint => ({ name: w.name, lat: w.lat, lon: w.lon,
 export const degrees = (w: Waypoint): [number, number] => [w.lat / 1e7, w.lon / 1e7];
 export const SOURCE_WORDS: Record<string, string> = { marked: "Marked on the radio", aprs: "From an APRS station", link: "From Console", grid: "From a grid square" };
 
-/** Waypoints (GPS-10, LINK-55): up to 2,032 (layout 3), newest first; added here they go on top, as the radio adds them. */
+/** Waypoints (GPS-10, LINK-55): up to 2,032 (layout 3; the RT-880G keeps 63), newest first; added here they go on top, as
+ *  the radio adds them. */
 class Waypoints extends ListEditor<WaypointItem> {
   readonly key = "waypoints";
   readonly noun = "waypoints";
   readonly end = WAYPOINTS_MAX;
-  readonly max = WAYPOINTS_MAX;
+  get max() {
+    return radio.maxWaypoints(WAYPOINTS_MAX);
+  }
   what() {
     return P.what.WAYPOINT;
   }

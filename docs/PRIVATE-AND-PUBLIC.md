@@ -12,22 +12,23 @@ This app was made on a private branch (`v1`) for one person's own radio. This is
 | Program | `ferrite-console-app` | `rt880-console` | the same |
 | `.ferrite` files | opened by a double click | read and saved as before, no file association | Ferrite Console owns it |
 | Browser storage | `ferrite-console-...` | `rt880-console-...` | a page on the same address keeps its own |
-| Version | Ferrite Console's 0.9.18 | its own, 0.3.0; About says what it is from | its releases aren't Ferrite's |
+| Version | Ferrite Console's 0.9.18 | its own, 0.4.0; About says what it is from | its releases aren't Ferrite's |
 
 The formats inside saved files (`ferrite-codeplug`, `ferrite-console-channels` and so on) are unchanged, so files go both ways. **Moving from the private app:** unwritten edits, the kept radio and the page's own settings stay under the old names. Write or save them there first.
 
 ## Taken out or off
 
 - **Updates:** the desktop updater, its key, its permission and its addresses; Ferrite's release feed; any bundled Ferrite firmware. The release pages, the app's and the firmware's, are links to click.
-- **Other radios:** a build offers the RT-880 alone, and leaves out the RT-950 Pro's and the RM-08's cores and pages (install wizard, back to stock, flavours, videos, APRS but for its Messages and Heard stations pages, satellites, SSTV, terminal, pager, Bluetooth, USB). Ferrite's code for them is still in the repository, where taking it out would have been a rewrite, and its tests still run.
-- **Online data:** Near me, its map, and channel sets by region need a server; none is set. [DATA-SERVICES.md](DATA-SERVICES.md).
+- **Other radios:** a build offers the RT-880 alone, and leaves out the RT-950 Pro's and the RM-08's cores and pages (install wizard, back to stock, flavours, videos, SSTV, terminal, Bluetooth, USB). Ferrite's code for them is still in the repository, where taking it out would have been a rewrite, and its tests still run.
+- **Online data:** Near me, its map, APRS's map, the satellites' list and map, and channel sets by region need a server; none is set. Satellites are pasted in instead. [DATA-SERVICES.md](DATA-SERVICES.md).
+- **Where the computer is:** Ferrite Console's Satellites page asks for it as it opens; here it is asked only on a button.
 - **Ferrite's project files:** the contributor agreement, the stewards' file, its AI notes, its release tools and recipes, its Discord, donation and shop links.
 
 ## Changed for safety
 
 - A radio that says it is another model is refused at HELLO with the name of the right app, and nothing is written to it.
 - An image with rt880-ui's mark but no trailer is always refused (before: allowed for versions up to v0.45), and so is one with another radio's tag.
-- The fonts' place in the radio's flash memory is looked at before it is written: anybody else's data there is left alone.
+- The published firmware v0.92 is v0.88 with two faults put right: nothing of the private v0.90's is asked of it.
 - A first install or Recover needs a tick that the radio is an RT-880 without GPS, and the page says what going back to stock takes, and that it hasn't been tried.
 
 ## Added

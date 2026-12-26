@@ -4,7 +4,7 @@
 // carries the APRS events the APRS pages ask for.
 import { liveAtConnect, liveStreams } from "./livegate";
 import { debugLog } from "./debuglog";
-import { loadCore, modelById, newLiveClient, P, parseEvent, RM08, RT950, useCoreFor, type LiveClient, type RadioModel, parseUi, stateMerge, stateParse, tunePayload, type AprsEvent, type Hello, type Info, type RadioNow, type TuneOp, type Ui } from "./core";
+import { loadCore, modelById, newLiveClient, P, parseEvent, RM08, RT950, rt880Gps, useCoreFor, type LiveClient, type RadioModel, parseUi, stateMerge, stateParse, tunePayload, type AprsEvent, type Hello, type Info, type RadioNow, type TuneOp, type Ui } from "./core";
 import { Link, RadioError, TimeoutError } from "./link";
 import { cablePrefs } from "./cablePrefs.svelte";
 import { LossWatch } from "./bleStep";
@@ -16,7 +16,7 @@ import { sleep } from "./transport/types";
 import { RM08_BUILD } from "./rm08build";
 import { RM08_SOON, unknownModel } from "./comingsoon";
 import { rm08touch } from "./rm08touch.svelte";
-import { channelLimit, hasPart, zoneLimit, type RadioPart } from "./radios";
+import { channelLimit, contactLimit, hasPart, waypointLimit, zoneLimit, type RadioPart } from "./radios";
 import { APP_VERSION as CONSOLE_VERSION, OTHER_RADIOS, onlyThisRadio } from "./edition";
 
 /** "updating": Firmware Update holds the cable (no link: the bootloader's protocol, or waiting for the restart).
@@ -171,13 +171,34 @@ class Radio {
   /** Whether the connected radio keeps `part`, the most zones it holds and its last channel number
    *  (radios.ts); a Ferrite radio's with none connected. */
   has(part: RadioPart): boolean {
-    return hasPart(this.slug, part, this.hello?.firmware);
+    return hasPart(this.slug, part, this.hello?.firmware) && (part !== "waypoints" || !this.rt880 || this.gps);
+  }
+  /** The RT-880 last connected has a GPS receiver (it is an RT-880G): it gives its waypoints out, and its
+   *  screen's status line says how the GPS is. A radio without one does neither, and Console shows nothing of a GPS. */
+  gps = $state(false);
+  /** Asked at each connect. (A radio finds its receiver within ten seconds of its start: what it says later counts too.) */
+  async lookGps(link: Link) {
+    const there =
+      hasPart(this.slug, "waypoints", this.hello?.firmware) &&
+      (await link.readMany(P.what.WAYPOINT, 0, 1).then(
+        () => true,
+        () => false,
+      ));
+    this.gps = this.rt880 && there;
+    rt880Gps(this.gps);
   }
   get maxZones(): number {
     return zoneLimit(this.slug, P.limits.zones);
   }
   get maxChannels(): number {
     return channelLimit(this.slug, P.limits.channels);
+  }
+  maxWaypoints(ferrite: number): number {
+    return waypointLimit(this.slug, ferrite);
+  }
+  /** (P.limits has none for contacts: `ferrite` is contacts.svelte.ts's.) */
+  maxContacts(ferrite: number): number {
+    return contactLimit(this.slug, ferrite);
   }
 
   /** Decision 385: the radio speaks another link protocol: why, and which side needs the update; null otherwise. */
@@ -344,6 +365,10 @@ class Radio {
 
   private setUi(u: Ui | null) {
     this.ui = u;
+    if (u?.bar?.gps !== undefined && this.rt880 && !this.gps) {
+      this.gps = true;
+      rt880Gps(true);
+    }
     const line = u?.lines.find((l) => l.startsWith("restart "));
     const m = line?.match(/after=(fault|hang)(?: pc=(0x[0-9a-fA-F]+))?(?: in_a_row=(\d+))?/);
     if (!m) return;
@@ -583,7 +608,8 @@ class Radio {
         else await link.lowerBaud().catch(() => {});
         this.baud = this.t?.baud ?? this.baud;
       }
-    }
+    } else if (this.kind === "cable" && this.t?.baud) this.baud = this.t.baud; // what opened the port keeps the rate
+    if (this.rt880) await this.lookGps(link);
     if (gen !== this.generation) return;
     this.phase = "connected";
     this.lastEvSeq = null;

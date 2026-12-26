@@ -141,13 +141,17 @@ const OTHERS_ONLY = new RegExp(
   "/src/(lib/(?:" +
     "(?:install|firmware|videos|updates|migrate|airlines)\\.svelte\\.ts" +
     "|components/(?:InstallWizard|UpdateWizard|FinishUpdate|MigrateProgress|FlavourGrid|ReleaseNotes|AirlineTableRow|RadioFace|RadioPick)\\.svelte" +
-    "|pages/(?:Firmware|Install|Restore|Videos|Satellites|Pictures|Terminal|Pager|PagerNames|Aprs(?!Messages|Heard)\\w+)\\.svelte)" +
+    "|pages/(?:Firmware|Install|Restore|Videos|Pictures|Terminal)\\.svelte)" +
     "|lib/transport/(?:hidpipe|hidjob|webhid|webbluetooth)\\.ts" +
     "|assets/(?:flavours/.*|radios/(?:rt950|rt950-xl|rm08)\\.svg))$",
 );
 // The map and its lists (Leaflet with them), in a build with no data server.
 const DATA_ONLY = /\/src\/lib\/components\/library\/NearbyTab\.svelte$/;
-function oneRadio(others, data) {
+/** APRS's map, in a build with no map tiles. */
+const TILES_ONLY = /\/src\/lib\/pages\/AprsMap\.svelte$/;
+/** The map library, in a build with neither tiles nor Near me's data. */
+const MAPS_ONLY = /\/node_modules\/leaflet\/dist\/[\w.-]+$/;
+function oneRadio(others, data, tiles) {
   const off = "\0rt880-left-out:";
   let build = false;
   return {
@@ -159,10 +163,11 @@ function oneRadio(others, data) {
       if (/core-wasm\/core\.js$/.test(x)) return this.resolve(x.replace(/core\.js$/, "core-rt880.js"), importer, { ...opts, skipSelf: true });
       if (!build || x.startsWith("\0")) return null;
       const [path] = x.split("?");
-      if (!/^[./]/.test(path)) return null;
+      if (!/^[./]|^leaflet(\/|$)/.test(path)) return null;
       const r = await this.resolve(path, importer, { ...opts, skipSelf: true });
       const id = r?.id.replaceAll("\\", "/") ?? "";
-      return OTHERS_ONLY.test(id) || (!data && DATA_ONLY.test(id)) ? off + r.id : null;
+      if (!tiles && !data && MAPS_ONLY.test(id)) return `${off}${r.id}.none`; // (its style sheet isn't one any more)
+      return OTHERS_ONLY.test(id) || (!data && DATA_ONLY.test(id)) || (!tiles && TILES_ONLY.test(id)) ? off + r.id : null;
     },
     load(x) {
       if (!x.startsWith(off)) return null;
@@ -200,7 +205,7 @@ export default defineConfig(({ mode }) => {
       webFirmware(mode === "app" || mode === "single"),
       firmwareFiles(rm08, others),
       rm08Off(rm08),
-      oneRadio(others, address(env, "VITE_DATA_URL") !== '""'),
+      oneRadio(others, address(env, "VITE_DATA_URL") !== '""', address(env, "VITE_TILES_URL") !== '""'),
       ...(mode === "single" ? [viteSingleFile()] : []),
     ],
     define: {

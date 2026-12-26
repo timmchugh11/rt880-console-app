@@ -44,6 +44,12 @@ export const HAS_DATA: boolean = DATA_URL !== "";
  *  VITE_OTHER_RADIOS=1, for Ferrite's own end-to-end tests; and outside Vite (node --test), so the unit tests keep it. */
 export const OTHER_RADIOS: boolean = typeof __OTHER_RADIOS__ === "boolean" ? __OTHER_RADIOS__ : true;
 
+/** Whether a map has a background to draw on: without one APRS has no map, and a position is only its text. */
+export const HAS_MAP: boolean = OTHER_RADIOS || TILES_URL !== "";
+/** Whether there is a satellite list to load. Without one, Satellites has those typed in from their own orbit elements, and writes
+ *  them only when told to. */
+export const HAS_SAT_LIST: boolean = OTHER_RADIOS || HAS_DATA;
+
 /** A radio that says it is another model: nothing is read from it or written to it. */
 export const onlyThisRadio = (model: number): string =>
   `This radio says it is ${{ 1: "an RT-950 Pro (or one built on its hardware)", 2: "an RM-08" }[model] ?? `another model (${model})`}. ${APP_NAME} is for the ${RADIO_NAME} alone: use Ferrite Console for it (${FERRITE_URL}). Nothing was written to the radio.`;

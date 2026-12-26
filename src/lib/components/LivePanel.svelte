@@ -171,7 +171,7 @@
           <div class="tune" role="group" aria-label={`Tune slot ${x.slot}`}>
             <button title="Down a step or channel (▼)" aria-label="Down" disabled={fixed || x.scanning} onclick={() => radio.tune(i, "step", -1)}>▼</button>
             <button title="Up a step or channel (▲)" aria-label="Up" disabled={fixed || x.scanning} onclick={() => radio.tune(i, "step", 1)}>▲</button>
-            {#if radio.has("slot groups")}
+            {#if radio.has("slot groups") && (x.on_channel || radio.has("slot bands"))}
             <button title={x.on_channel ? "Previous zone (◀)" : "Previous band (◀)"} aria-label={x.on_channel ? "Previous zone" : "Previous band"} disabled={fixed || x.scanning} onclick={() => radio.tune(i, "group", -1)}>◀</button>
             <button title={x.on_channel ? "Next zone (▶)" : "Next band (▶)"} aria-label={x.on_channel ? "Next zone" : "Next band"} disabled={fixed || x.scanning} onclick={() => radio.tune(i, "group", 1)}>▶</button>
             {/if}
@@ -211,7 +211,7 @@
   <section>
     <h4>
       Heard now
-      {#if connected && !radio.rt880}
+      {#if connected && (!radio.rt880 || radio.has("aprs"))}
         <button class="beacon" title="Send a position beacon now (as the radio's Beacon now)" onclick={() => radio.beaconNow()}>Beacon now</button>
       {/if}
     </h4>
@@ -239,7 +239,7 @@
             <dt>Battery</dt>
             <dd class:warn={n(bar.low) === 1}>{n(bar.battery)}%{n(bar.low) === 1 ? " · low" : ""}</dd>
           {/if}
-          {#if !radio.rt880}
+          {#if !radio.rt880 || radio.gps}
             <dt>GPS</dt>
             <dd class={gps.tone}>{gps.text}</dd>
           {/if}

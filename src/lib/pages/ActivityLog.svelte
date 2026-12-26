@@ -6,6 +6,7 @@
   import { activity, type LogRow } from "../activity.svelte";
   import { ago, when } from "../aprs.svelte";
   import { radio } from "../radio.svelte";
+  import { HAS_MAP } from "../edition";
   import { mapHref } from "../route.svelte";
 
   let source = $state("all");
@@ -95,7 +96,9 @@
                 {#if r.detail}<div class="dim">{r.detail}</div>{/if}
               </td>
               <td class="nowrap">
-                {#if hasPos(r)}
+                {#if hasPos(r) && !HAS_MAP}
+                  {r.lat!.toFixed(4)}, {r.lon!.toFixed(4)}
+                {:else if hasPos(r)}
                   <a href={mapHref({ lat: r.lat, lon: r.lon })} title="On the map">{r.lat!.toFixed(4)}, {r.lon!.toFixed(4)}</a>
                 {/if}
               </td>

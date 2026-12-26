@@ -17,7 +17,7 @@
   import { demoRadio } from "./lib/transport/demo";
   import { DEV_TOOLS } from "./lib/devtools";
   import { RM08_BUILD } from "./lib/rm08build";
-  import { OTHER_RADIOS, RELEASES_URL } from "./lib/edition";
+  import { HAS_MAP, OTHER_RADIOS, RELEASES_URL } from "./lib/edition";
   import Rt880Firmware from "./lib/components/Rt880Firmware.svelte";
   import { radioPick } from "./lib/radiopick.svelte";
   import { hasFirmwareTab, RT880_NO_SECTION } from "./lib/radios";
@@ -123,7 +123,7 @@
     more.filter((p) => here(p.id) && (p.id !== "terminal" || !radio.connectedLink || (radio.connectedLink.caps & P.caps.LINE_CMDS) !== 0)),
   );
   /** Whether the radio has anything for a section or a page. */
-  const here = (id: string) => (OTHER_RADIOS && !radio.rt880) || !(RT880_NO_SECTION.includes(id) || (id === "settings-dtmf" && !radio.has("dtmf")) || (["aprs", "aprs-messages"].includes(id) && !radio.has("messages")) || (id === "aprs-heard" && !radio.has("heard")));
+  const here = (id: string) => (OTHER_RADIOS && !radio.rt880) || !(RT880_NO_SECTION.includes(id) || (id === "settings-dtmf" && !radio.has("dtmf")) || (id === "decoders-pager-names" && !radio.has("pager")) || (["aprs", "aprs-messages"].includes(id) && !radio.has("messages")) || (["aprs-heard", "aprs-map"].includes(id) && !radio.has("heard")) || (id === "aprs-map" && !HAS_MAP) || (id === "aprs-waypoints" && !radio.has("waypoints")) || (id === "aprs-contacts" && !radio.has("contacts")) || (id === "aprs-quick" && !radio.has("quick")) || (id === "aprs-settings" && !radio.has("aprs")) || (id === "satellites" && !radio.has("satellites")));
   const tabsHere = (x: Section) => (x.tabs ?? []).filter((t) => here(t.id) && (x.id !== "firmware" || hasFirmwareTab(radioPick.slug, t.id)));
   const sectionOf = (id: string) => sections.find((x) => x.id === id || x.tabs?.some((t) => t.id === id));
   const hrefOf = (x: Section) => `#/${x.tabs ? x.tabs[0].id : x.id}`;
@@ -294,25 +294,25 @@
         <AprsMessages />
       {:else if page === "aprs-heard"}
         <AprsHeard />
-      {:else if OTHER_RADIOS && page === "aprs-map"}
+      {:else if HAS_MAP && page === "aprs-map"}
         <AprsMap />
-      {:else if OTHER_RADIOS && page === "aprs-settings"}
+      {:else if page === "aprs-settings"}
         <AprsSettings />
-      {:else if OTHER_RADIOS && page === "aprs-contacts"}
+      {:else if page === "aprs-contacts"}
         <AprsContacts />
-      {:else if OTHER_RADIOS && page === "aprs-quick"}
+      {:else if page === "aprs-quick"}
         <AprsQuick />
-      {:else if OTHER_RADIOS && page === "aprs-waypoints"}
+      {:else if page === "aprs-waypoints"}
         <AprsWaypoints />
       {:else if page === "settings-dtmf"}
         <DtmfMemories />
-      {:else if OTHER_RADIOS && page === "satellites"}
+      {:else if page === "satellites"}
         <Satellites />
       {:else if OTHER_RADIOS && page === "sstv"}
         <Pictures />
-      {:else if OTHER_RADIOS && page === "decoders-pager"}
+      {:else if page === "decoders-pager"}
         <Pager />
-      {:else if OTHER_RADIOS && page === "decoders-pager-names"}
+      {:else if page === "decoders-pager-names"}
         <PagerNames />
       {/if}
     </main>
@@ -320,7 +320,7 @@
 </div>
 {/if}
 
-{#if OTHER_RADIOS && satellites.toast}
+{#if satellites.toast}
   <div class="toast" aria-live="polite" data-sat-toast>
     <span>{satellites.toast}</span>
     <a href="#/satellites" onclick={() => (satellites.toast = "")}>Show</a>

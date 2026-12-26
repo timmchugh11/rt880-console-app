@@ -12,7 +12,9 @@ export const VERSION = 2;
 export const WAYPOINTS_MAX = 2032;
 /** The parts, in the order they are written; each is `<part>.json` in the zip. */
 export const PARTS = ["channels", "presets", "settings", "aprs", "contacts", "quick", "waypoints", "dtmf"] as const;
-export type Part = (typeof PARTS)[number];
+/** And the pager names, which only an RT-880's file has (a Console that doesn't know the part leaves it alone). */
+export const ALL_PARTS = [...PARTS, "pager"] as const;
+export type Part = (typeof ALL_PARTS)[number];
 
 /** What the radio said about itself when the file was saved (each only when known). Never its unique ID: codeplugs
  *  get shared, and the ID is a permanent hardware serial (the manifest's `radio_fingerprint` stands for it). */
@@ -82,7 +84,7 @@ export function manifest(parts: Parts, radio: RadioMeta, console: string, create
     console,
     radio: r,
     ...(radioFingerprint ? { radio_fingerprint: radioFingerprint } : {}),
-    parts: PARTS.filter((p) => parts[p] !== undefined),
+    parts: ALL_PARTS.filter((p) => parts[p] !== undefined),
   };
 }
 
@@ -125,7 +127,7 @@ export async function readCodeplug(bytes: Uint8Array): Promise<{ manifest: Manif
     throw new Error(`a newer codeplug (format version ${m.version}) than this Console reads (version ${VERSION}): update ${APP_NAME} to open it`);
   const parts: Parts = {};
   // Parts this Console doesn't know (added later without a version change) are left alone.
-  for (const p of PARTS) {
+  for (const p of ALL_PARTS) {
     if (!m.parts?.includes(p)) continue;
     const f = files.get(`${p}.json`);
     if (!f) throw new Error(`damaged codeplug: the manifest lists ${p} but there is no ${p}.json`);

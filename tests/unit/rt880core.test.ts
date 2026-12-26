@@ -22,17 +22,18 @@ test("the settings the RT-880 acts on, by Ferrite's names, and no others", { ski
   // read only on every radio, or until something else is set: not greyed for this radio
   const anywhere = /^(Set on the radio|receive only|Dim is off)/;
   assert.deepEqual(names(items.filter((i) => i.kind !== "readonly" || anywhere.test(i.note))), [
-    "Watch", "Resume", "Priority check", "Channel shows", "Step", "AGC", "Radio monitor", "Sleep timer", "Bars", "Step", "Sweep speed", "Trigger", "Waterfall row", "APRS mode", "Time zone", "Clock", "Theme", "Colour", "Layout", "S-meter", "Power-on text", "Power-on text", "Boot screen", "Airband 8.33",
-    "Timeout", "Brightness", "On transmit", "Wake on", "Dim", "Dark after", "Key beep", "Battery Save", "Menu timeout", "Timeout", "Radio mic", "End tone", "Speed", "Start delay", "DTMF memories", "Callsign", "CW ID",
-    "Busy lockout default", "Tail removal", "Phase", "Extend TX", "TX high-pass", "Pre-emphasis", "RX high-pass", "Auto lock", "Region", "Name", "Phone", "E-mail",
+    "Watch", "Resume", "Priority check", "Range presets", "Skip list", "Pause time", "Direction", "Scan inputs", "Return to", "Channel shows", "Local zone", "Step", "AGC", "Radio monitor", "Sleep timer", "Bars", "Step", "Sweep speed", "Trigger", "Waterfall row", "Decode", "Frequency", "Capcode filter", "Named only", "Popups", "CW decode", "APRS mode", "Position source", "Fixed position", "Mute speaker", "Coordinates", "Units", "Time zone", "Clock", "Fixed position", "Theme", "Colour", "Layout", "S-meter", "Power-on text", "Power-on text", "Boot screen", "Airband 8.33",
+    "Timeout", "Brightness", "On transmit", "Wake on", "Key light", "Dim", "Dark after", "Key beep", "Beep volume", "Alert tones", "Message sound", "Message volume", "Talk permit", "Permit volume", "LEDs",
+    "Battery Save", "Low Power Mode", "Auto below", "Auto power off", "Menu timeout", "Timeout", "Radio mic", "End tone", "Speed", "Sidetone", "Start delay", "DTMF memories", "Callsign", "CW ID",
+    "Busy lockout default", "Subtone level", "Tail removal", "Phase", "Extend TX", "TX high-pass", "Pre-emphasis", "RX high-pass", "Auto lock", "PIN lock", "Change PIN", "Region", "Side 1", "Side 2", "Power", "Timeout", "Hang time", "Tone gate", "ID", "Speaker", "Name", "Phone", "E-mail",
   ]);
 });
 
 test("the rest: read only, with the reason, and no link to a page this radio hasn't got", { skip }, () => {
   const items = present(view(), null).flatMap((g) => g.items);
-  assert.deepEqual(items.filter((i) => i.kind === "link").map((i) => i.id), ["dtmf-memories"]);
+  assert.deepEqual(items.filter((i) => i.kind === "link").map((i) => i.id), ["0 1 4", "0 1 5", "dtmf-memories"]);
   const why = (id: string) => items.find((i) => i.id === id)!.note;
-  assert.deepEqual(["0 1 4", "0 5 8", "0 6 1", "0 9 2 1", "xb.power", "acars.own.1"].map(why), ["not built yet", "not on the RT-880", "no GPS here", "the cable only", "not built yet", "not on the RT-880"]);
+  assert.deepEqual(["0 5 9 5", "0 5 8", "0 6 1", "0 9 2 1", "acars.own.1"].map(why), ["not built yet", "the cable only", "no GPS here", "the cable only", "not on the RT-880"]);
 });
 
 test("Watch's Zones: the RT-880's core alone has it", { skip }, async () => {

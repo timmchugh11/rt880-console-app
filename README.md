@@ -29,7 +29,8 @@ Nothing in the RT-880's bootloader says which RT-880 it is, so the app can't tel
 - **Settings:** the radio's own menu, by number and name.
 - **Firmware:** update a radio that runs rt880-ui, first install, and recover. The app has no firmware in it: get the file from [its releases](https://github.com/timmchugh11/rt880-firmware/releases).
 - **APRS messages** (firmware v0.84 on): read and delete those the radio has kept. Writing one needs the firmware build that transmits; the released one receives only.
-- **APRS stations heard** (firmware v0.88 on; not in a download yet): who, how long ago, how often, by which path, and what they said.
+- **APRS stations heard** (v0.88 on): who, how long ago, how often, by which path, and what they said.
+- **With firmware v0.96** (this app from 0.4.0): APRS settings, contacts and quick messages; the pager's messages and names; satellites, from orbit elements you paste in; channel positions and range presets. [Read from a radio, not written to one yet](docs/RT880.md).
 - **Files:** one `.ferrite` file holds channels, zones and settings, in the same format as Ferrite Console's.
 
 It never keys the radio, with one exception: a message you send from the Messages page goes out by the radio's own APRS rules, if its firmware can transmit and APRS mode is on. It never writes its calibration or bootloader. It asks no server for anything: no updates, no maps, no statistics. [docs/DATA-SERVICES.md](docs/DATA-SERVICES.md) has what could be turned on in a build of your own.
@@ -50,7 +51,7 @@ Git, Node 22.18 or later, Rust through [rustup](https://rustup.rs), and `cargo i
 
 ```sh
 git clone https://github.com/timmchugh11/rt880-console-app && cd rt880-console-app
-node tools/setup-ferrite.mjs    # Ferrite v0.9.17 with the RT-880's patch, into ../ferrite
+node tools/setup-ferrite.mjs    # Ferrite, at one commit, with the RT-880's patch, into ../ferrite
 npm ci
 npm run build                   # the browser app, in dist/
 npm run tauri build             # the desktop app for this system, in target/release/
@@ -62,7 +63,7 @@ Tests and the code's layout: [DEVELOPING.md](DEVELOPING.md).
 
 | | |
 | --- | --- |
-| The app, its editors, layouts, themes and link code | Ferrite Console 0.9.18 and Ferrite 0.9.17, by Alex Harvey |
+| The app, its editors, layouts, themes and link code | Ferrite Console 0.9.18 and Ferrite (its main branch after 0.9.18), by Alex Harvey |
 | The RT-880's parts: its model, firmware page and drawing | this project ([docs/RT880.md](docs/RT880.md)) |
 | How the RT-880's bootloader talks | [fagci's rt880-fw](https://github.com/fagci/rt880-fw) |
 | The built-in channel sets | made by hand for NeonPlug, Ferrite Console's forerunner ([tools/library/README.md](tools/library/README.md)) |

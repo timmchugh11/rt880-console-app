@@ -7,6 +7,7 @@
   import { radio } from "../radio.svelte";
 
   const connected = $derived(radio.phase === "connected");
+  const max = $derived(radio.maxContacts(MAX)); // The RT-880 keeps 24
   let call = $state("");
   let name = $state("");
   let search = $state("");
@@ -23,7 +24,7 @@
     return c.list.filter((x) => !q || `${x.call} ${x.name}`.toLowerCase().includes(q));
   });
   const callUp = $derived(call.trim().toUpperCase());
-  const full = $derived(c.list.length >= MAX && !c.list.some((x) => x.call === callUp));
+  const full = $derived(c.list.length >= max && !c.list.some((x) => x.call === callUp));
 
   async function add() {
     await c.write([{ call: callUp, name: cleanName(name) }]);
@@ -64,7 +65,7 @@
     {#if c.busy}
       <span>{c.busy}…</span>
     {:else if c.loaded}
-      <span>{c.list.length} of {MAX} contacts.</span>
+      <span>{c.list.length} of {max} contacts.</span>
       {#if note}<span>{note}</span>{/if}
     {:else if !connected}
       <span>Connect to see the radio's contacts.</span>
@@ -92,7 +93,7 @@
       <input class="pg-field call" placeholder="Callsign-SSID" aria-label="Callsign" bind:value={call} maxlength="9" />
       <input class="pg-field" placeholder="Name" aria-label="Name" bind:value={name} maxlength="12" />
       <button class="btn primary" disabled={!callOk(callUp) || full || !!c.busy}>Add or rename</button>
-      {#if full}<span class="dim">{MAX} contacts: delete one first.</span>{/if}
+      {#if full}<span class="dim">{max} contacts: delete one first.</span>{/if}
     </form>
     <div class="pg-scroll">
       <table class="tbl" aria-label="Contacts">

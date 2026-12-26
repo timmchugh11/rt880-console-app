@@ -42,7 +42,7 @@ for (const m of MARKS) if (code.includes(m)) problems.push(`text in the build: "
 
 // 4. Addresses: only these, each a link to click or a name in the standards. An address of the builder's own
 //    (.env.example) is said, not refused.
-const LINKS = [/^https:\/\/ferritefw\.dev$/, /^https:\/\/github\.com\/timmchugh11\/rt880-(firmware|console-app)\/(releases|issues)$/, /^https:\/\/polyformproject\.org\//, /^http:\/\/www\.w3\.org\//, /^https:\/\/svelte\.dev\/e\//];
+const LINKS = [/^https:\/\/ferritefw\.dev$/, /^https:\/\/github\.com\/timmchugh11\/rt880-(firmware|console-app)\/(releases|issues)$/, /^https:\/\/polyformproject\.org\//, /^http:\/\/www\.w3\.org\//, /^http:\/\/www\.topografix\.com\/GPX\/1\/1$/, /^https:\/\/svelte\.dev\/e\//];
 const found = [...new Set([...code.matchAll(/(?:https?|wss?):\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+[^\s"'`<>\\)}]*/gi)].map((m) => m[0]))];
 const own = ["VITE_RELEASES_URL", "VITE_SUPPORT_URL", "VITE_DATA_URL", "VITE_TILES_URL"].map((n) => process.env[n]?.replace(/\/+$/, "")).filter(Boolean);
 if (existsSync(".env")) own.push(...[...readFileSync(".env", "utf8").matchAll(/^VITE_\w+_URL=(\S+)/gm)].map((m) => m[1].replace(/\/+$/, "")));

@@ -8,7 +8,7 @@ RT880 Console asks no server for anything by itself, and as built here it can't:
 | --- | --- | --- | --- |
 | **data.ferritefw.dev** (FerriteFW's server) | Add channels' **Near me**: repeaters, airports, licensed sites; channel sets by region; APRS and airline lists | None published for other apps. Its repository speaks of a proxy for Ferrite Console alone. It is theirs | Off. `VITE_DATA_URL` names a server with the same format: your own, or theirs if they agree |
 | **OpenStreetMap's tiles** (tile.openstreetmap.org) | The background of Near me's map | [Tile usage policy](https://operations.osmfoundation.org/policies/tiles/): attribution on the map, a Referer or a User-Agent that names the app, tiles cached, no bulk download; may be withdrawn | Off: the map comes only with a data server. `VITE_TILES_URL` turns it on; the map then shows OpenStreetMap's attribution |
-| **CelesTrak**, **SatNOGS** | Satellite orbits, through data.ferritefw.dev; never asked by the app itself | CelesTrak: no more than one download per update; SatNOGS: CC BY-SA 4.0 | Not used: the RT-880 has no satellites page |
+| **CelesTrak**, **SatNOGS** | Satellite orbits, through data.ferritefw.dev; never asked by the app itself | CelesTrak: no more than one download per update; SatNOGS: CC BY-SA 4.0 | Not used: the Satellites page has only what you paste into it, and warns when that gets old |
 | **ferritefw.dev**, **github.com/FerriteFW** | Update feed, Ferrite releases, install videos, the desktop updater, a form for channel set corrections | Theirs | Taken out |
 | **A release page** | | | A link to click: this project's, or `VITE_RELEASES_URL` |
 | **Microsoft's WebView2** | Windows without WebView2 (Windows 11 has it): the installer downloads it, and the program offers to open its download page | Microsoft's | As it was |
@@ -17,7 +17,7 @@ RT880 Console asks no server for anything by itself, and as built here it can't:
 
 **What data.ferritefw.dev's data is under**, as its index said: Canada's TAFL (Open Government Licence - Canada 2.0), the FCC's ULS (US public domain), OurAirports (public domain), HearHam ("Free to use in applications, per HearHam.com; no formal data licence"; its own page could not be read), satellites (CC BY-SA 4.0, and CelesTrak's public data), airlines and channel sets (CC0 1.0).
 
-**Your own radio and computer:** the browser's or the system's location is asked for only when you press "Use my location", and goes nowhere.
+**Your own radio and computer:** the browser's or the system's location is asked for only when you press "Use my location", and stays on your computer unless you write it to the radio yourself.
 
 ## Data in the app
 

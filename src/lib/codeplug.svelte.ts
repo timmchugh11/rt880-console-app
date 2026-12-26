@@ -8,7 +8,7 @@ import { saveAs, saveLine } from "./download";
 import { aprsBackup, backupFile, loadCore, presetsFile, presetsRestore, settingsCodeplugPart } from "./core";
 import { aprsSettings } from "./aprsSettings.svelte";
 import { channels, type ChannelsFile } from "./channels.svelte";
-import { buildCodeplug, codeplugName, PARTS, contactsJson, fingerprint, isZip, manifest, readCodeplug, readContacts, readDtmf, readQuick, readWaypoints, type Part, type Parts, type RadioMeta } from "./codeplug.ts";
+import { ALL_PARTS, buildCodeplug, codeplugName, contactsJson, fingerprint, isZip, manifest, PAGER_FORMAT, readCodeplug, readContacts, readDtmf, readPager, readQuick, readWaypoints, type Part, type Parts, type RadioMeta } from "./codeplug.ts";
 import { lists, type ListKey } from "./lists.svelte";
 import { contacts } from "./contacts.svelte";
 import { partRadio, radio } from "./radio.svelte";
@@ -44,6 +44,7 @@ export function gather(saved: string): Parts {
   }
   // The owner's lists (LINK-54 – LINK-56): when read or opened, with their unwritten changes.
   for (const k of ["quick", "waypoints", "dtmf"] as const) if (lists[k].any) parts[k] = lists[k].text(saved, r);
+  if (radio.rt880 && lists.pager.any) parts.pager = lists.pager.text(saved, r);
   return parts;
 }
 
@@ -132,7 +133,7 @@ export async function putBack(k: Kept): Promise<string> {
  *  page's Write then puts them on the radio, every record built again from them. "" when loaded, else why not. */
 export async function loadParts(parts: Parts, from: string): Promise<string> {
   await loadCore();
-  for (const p of PARTS) {
+  for (const p of ALL_PARTS) {
     if (parts[p] === undefined) continue;
     const why = loadPart(p, parts[p]!, from);
     if (why) return why;
@@ -149,6 +150,7 @@ const PART_NAME: Record<Part, string> = {
   quick: "quick messages",
   waypoints: "waypoints",
   dtmf: "DTMF memories",
+  pager: "pager names",
 };
 
 function list(order: readonly Part[], parts: Parts): string {
@@ -180,6 +182,7 @@ function list(order: readonly Part[], parts: Parts): string {
         if (p === "quick") return `quick messages (${readQuick(parts.quick!).messages.filter((q) => q.own).length} your own)`;
         if (p === "waypoints") return `waypoints (${readWaypoints(parts.waypoints!).waypoints.length})`;
         if (p === "dtmf") return `DTMF memories (${readDtmf(parts.dtmf!).memories.length})`;
+        if (p === "pager") return `pager names (${readPager(parts.pager!).names.length})`;
       } catch {
         /* the name alone */
       }
@@ -209,6 +212,7 @@ function loadPart(p: Part, text: string, from: string): string {
     case "quick":
     case "waypoints":
     case "dtmf":
+    case "pager":
       return lists[p].loadFile(text, from) ? "" : lists[p].error;
   }
 }
@@ -233,7 +237,9 @@ function partOf(text: string): Part | null {
                   ? "waypoints"
                   : f === "ferrite-console-dtmf"
                     ? "dtmf"
-                    : null;
+                    : f === PAGER_FORMAT
+                      ? "pager"
+                      : null;
   } catch {
     return null;
   }
@@ -263,6 +269,13 @@ export function backUpAll(): Promise<string> {
         const l = lists[k];
         if (l.supported) parts[k] = l.fileText(await l.readRadio(), saved, r);
       }
+      // The contacts and the pager names too, which a reset of the radio takes with the rest
+      if (radio.rt880 && radio.has("contacts")) {
+        await contacts.read();
+        if (contacts.error) throw new Error(contacts.error);
+        parts.contacts = contactsJson(contacts.list, saved, r);
+      }
+      if (radio.rt880 && lists.pager.supported) parts.pager = lists.pager.fileText(await lists.pager.readRadio(), saved, r);
       return parts;
     },
     "Backed up",

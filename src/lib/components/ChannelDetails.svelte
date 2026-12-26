@@ -72,7 +72,7 @@
     { k: "reverse", label: "Reverse", hint: "RX and TX swapped" },
   ];
   /** Without the marks the connected radio does nothing with. */
-  const shownFlags = $derived(radio.has("channel extras") ? flags : flags.filter((f) => f.k !== "aprs" && f.k !== "hidden"));
+  const shownFlags = $derived(flags.filter((f) => (f.k !== "aprs" || radio.has("channel extras")) && (f.k !== "hidden" || radio.has("hidden channels"))));
 </script>
 
 <aside class="details" aria-label={`Channel ${c.number}`}>

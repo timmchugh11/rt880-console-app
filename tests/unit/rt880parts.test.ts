@@ -10,7 +10,7 @@ import type { Preset } from "../../src/lib/core.ts";
 
 const core = await import("../../src/lib/core.ts");
 await core.loadCore();
-const { modelById, P } = core;
+const { modelById, P, pagerRecord } = core;
 const { Link, RadioError, WriteError } = await import("../../src/lib/link.ts");
 const { DemoTransport } = await import("../../src/lib/transport/demo.ts");
 const { radio } = await import("../../src/lib/radio.svelte.ts");
@@ -28,25 +28,29 @@ const INVALID = 9;
 const { READ, READ_MANY, WRITE_MANY } = P.msg;
 const W = P.what;
 
-/** The RT-880's answers put over the demo radio's. */
-function asRt880(link: LinkType, dtmf: boolean) {
+/** The contacts' record (contacts.svelte.ts). */
+const CONTACT = 6;
+/** The RT-880's answers put over the demo radio's; `v090`: with positions, range presets, pager names, the APRS record, the quick messages
+ *  and the contacts. */
+function asRt880(link: LinkType, dtmf: boolean, v090: boolean) {
   const { info, readRecord, readMany, writeRecords, writeSession } = link;
-  link.info = async () => ({ ...(await info.call(link)), presets: 0 });
+  const more: number[] = v090 ? [W.POSITION, W.PRESET, W.PRESET_SKIPS, W.PAGER_NAME, W.QUICK, CONTACT] : [];
+  if (!v090) link.info = async () => ({ ...(await info.call(link)), presets: 0 });
   link.readRecord = async (what, i) => {
-    if (what !== W.SETTINGS && what !== W.RADIO) throw new RadioError(READ, BAD_ARG);
+    if (what !== W.SETTINGS && what !== W.RADIO && !(v090 && what === W.APRS)) throw new RadioError(READ, BAD_ARG);
     return readRecord.call(link, what, i);
   };
   link.readMany = async (what, ...a) => {
-    if (what === W.POSITION || what === W.PRESET) return new Map();
-    if (what !== W.CHANNEL && what !== W.ZONE && !(dtmf && what === W.DTMF)) throw new RadioError(READ_MANY, BAD_ARG);
+    if (!v090 && (what === W.POSITION || what === W.PRESET)) return new Map();
+    if (what !== W.CHANNEL && what !== W.ZONE && !more.includes(what) && !(dtmf && what === W.DTMF)) throw new RadioError(READ_MANY, BAD_ARG);
     return readMany.call(link, what, ...a);
   };
   link.writeRecords = async (what, ...a) => {
-    if (what !== W.CHANNEL && what !== W.ZONE && !(dtmf && what === W.DTMF)) throw new RadioError(WRITE_MANY, REFUSED);
+    if (what !== W.CHANNEL && what !== W.ZONE && !more.includes(what) && !(dtmf && what === W.DTMF)) throw new RadioError(WRITE_MANY, REFUSED);
     return writeRecords.call(link, what, ...a);
   };
   link.writeSession = async (begin, ops, progress) => {
-    const stop = ops.findIndex((o) => o.what === "preset" || (o.what === "zone" && o.kind === "write" && o.number > 24));
+    const stop = ops.findIndex((o) => (!v090 && o.what === "preset") || (o.what === "zone" && o.kind === "write" && o.number > 24));
     await writeSession.call(link, begin, stop < 0 ? ops : ops.slice(0, stop), progress);
     if (stop < 0) return;
     const why = ops[stop].what === "zone" ? new RadioError(WRITE_MANY, INVALID, new TextEncoder().encode("full: the RT-880 holds 24 zones")) : new RadioError(WRITE_MANY, REFUSED);
@@ -61,7 +65,7 @@ async function connect(model: number, version = "0.66.0") {
   link = new Link(await DemoTransport.open());
   await link.open();
   const hello = await link.hello();
-  if (model === RT880) asRt880(link, version !== "0.65.0");
+  if (model === RT880) asRt880(link, version !== "0.65.0", version >= "0.90");
   const seen = { writes: 0 };
   const { writeRecords, writeSession } = link;
   link.writeRecords = (...a) => (seen.writes++, writeRecords.apply(link, a));
@@ -102,6 +106,21 @@ test("Back up everything on the RT-880: the parts it has, and the notice names t
   const before = await backUpAll();
   assert.deepEqual(Object.keys(await savedParts()).sort(), ["channels", "settings"]);
   assert.match(before, /^Backed up channels \(\d+\) and zones \(\d+\), settings as x\.ferrite\.$/);
+  // from v0.90 it has the APRS record, the contacts, the quick messages, the pager names and range presets
+  await connect(RT880, "0.90.0");
+  assert.match(await backUpAll(), /APRS settings.*contacts.*quick messages.*pager names/);
+  assert.deepEqual(Object.keys(await savedParts()).sort(), ["aprs", "channels", "contacts", "dtmf", "pager", "presets", "quick", "settings"]);
+});
+
+test("the RT-880's APRS pages: its settings, contacts and quick messages from v0.90, 24 contacts at the most", async () => {
+  const { hasPart } = await import("../../src/lib/radios.ts");
+  const has = (v: string) => (["messages", "heard", "aprs", "contacts", "quick", "waypoints"] as const).map((p) => hasPart("rt880", p, `rt880-ui v${v}`));
+  assert.deepEqual(has("0.89.0"), [true, true, false, false, false, false]);
+  assert.deepEqual(has("0.90.0"), [true, true, true, true, true, true]);
+  await connect(RT880, "0.90.0");
+  assert.equal(radio.maxContacts(1016), 24);
+  await connect(RT950);
+  assert.equal(radio.maxContacts(1016), 1016);
 });
 
 test("Back up everything on a Ferrite radio: every part, and one that can't be read is an error, not left out", async () => {
@@ -227,17 +246,19 @@ test("a write with positions and range presets to the RT-880: the rest goes in, 
   assert.deepEqual([w.plan.ops, w.plan.changes, w.plan.positions, w.presets], [[], [], [], null]);
 });
 
-test("a write with positions and range presets to a Ferrite radio: all of it, nothing stays", async () => {
-  await connect(RT950);
-  const home = extras();
-  await channels.startWrite();
-  await channels.commitWrite();
-  assert.deepEqual([done().error, done().verified], ["", true]);
-  assert.equal(channels.baseHome, home);
-  assert.deepEqual(channels.base!.channels[0].pos, [45.4215, -75.6972]);
-  assert.deepEqual((channels.basePresets as Preset[]).at(-1)!.skips, [14_600_000]);
-  assert.equal(channels.pending, 0);
-  assert.ok(!channels.stays);
+test("a write with positions and range presets to a Ferrite radio, or the RT-880 from v0.90: all of it, nothing stays", async () => {
+  for (const [model, version] of [[RT950], [RT880, "0.90.0"]] as [number, string?][]) {
+    await connect(model, version);
+    const home = extras();
+    await channels.startWrite();
+    await channels.commitWrite();
+    assert.deepEqual([done().error, done().verified], ["", true]);
+    assert.equal(channels.baseHome, home);
+    assert.deepEqual(channels.base!.channels[0].pos, [45.4215, -75.6972]);
+    assert.deepEqual((channels.basePresets as Preset[]).at(-1)!.skips, [14_600_000]);
+    assert.equal(channels.pending, 0);
+    assert.ok(!channels.stays);
+  }
 });
 
 test("what a channel, Live View and the Event Log leave out: each from the version that has it", async () => {
@@ -245,12 +266,13 @@ test("what a channel, Live View and the Event Log leave out: each from the versi
   assert.deepEqual(["rt880-ui v0.65.0", "ferrite v0.9.17"].map(rt880Version), ["0.65.0", ""]);
   // the receive-only build and the bench's are the same firmware, and have what their version has
   assert.deepEqual(["rt880-ui v0.82.0", "rt880-ui v0.82.0-rx", "rt880-ui v0.82.0-bench"].map(rt880Version), ["0.82.0", "0.82.0", "0.82.0"]);
-  assert.ok((["channel extras", "slot groups", "events", "positions", "slot letters"] as const).every((p) => hasPart("rt880", p, "rt880-ui v0.82.0-rx") === hasPart("rt880", p, "rt880-ui v0.82.0")));
+  assert.ok((["channel extras", "slot groups", "events", "positions", "slot letters", "slot bands"] as const).every((p) => hasPart("rt880", p, "rt880-ui v0.82.0-rx") === hasPart("rt880", p, "rt880-ui v0.82.0")));
   assert.equal(hasPart("rt880", "slot letters", "rt880-ui v0.69.0-rx"), false);
-  const has = (v: string) => (["channel extras", "slot groups", "events", "positions", "slot letters"] as const).map((p) => hasPart("rt880", p, `rt880-ui v${v}`));
-  assert.deepEqual(has("0.69.0"), [false, false, false, false, false]);
-  assert.deepEqual(has("0.70.0"), [false, false, false, false, true]);
-  assert.ok((["channel extras", "slot groups", "events", "positions", "slot letters"] as const).every((p) => hasPart("rt950", p) && hasPart("", p)));
+  const has = (v: string) => (["channel extras", "slot groups", "events", "positions", "slot letters", "slot bands", "presets", "hidden channels"] as const).map((p) => hasPart("rt880", p, `rt880-ui v${v}`));
+  assert.deepEqual(has("0.69.0"), [false, false, false, false, false, false, false, false]);
+  assert.deepEqual(has("0.70.0"), [false, false, false, false, true, false, false, false]);
+  assert.deepEqual(has("0.90.0"), [true, true, true, true, true, false, true, true]);
+  assert.ok((["channel extras", "slot groups", "events", "positions", "slot letters", "slot bands"] as const).every((p) => hasPart("rt950", p) && hasPart("", p)));
 });
 
 test("the Event Log on a radio that sends no events: asked for its newest record, read again only when there is one", async () => {
@@ -279,12 +301,43 @@ test("the Event Log on a radio that sends no events: asked for its newest record
   assert.deepEqual([reads, activity.held, activity.error], [2, 4, ""]);
 });
 
+test("the published v0.92 is v0.88 with two faults put right: nothing of v0.90's is asked of it", async () => {
+  const { hasPart } = await import("../../src/lib/radios.ts");
+  const parts = ["dtmf", "messages", "heard", "events", "satellites", "aprs", "contacts", "quick", "positions", "presets", "pager"] as const;
+  const has = (v: string) => parts.map((p) => hasPart("rt880", p, `rt880-ui v${v}`));
+  for (const v of ["0.92.0", "0.92.0-rx"]) assert.deepEqual(has(v), has("0.88.0"), v);
+  assert.deepEqual(has("0.92.0").slice(0, 4), [true, true, true, false]);
+  assert.ok(has("0.95.0-rx").every(Boolean));
+});
+
+test("the decoders: the pager's pages, settings and names are there, the names from v0.90; ACARS's own frequencies aren't", async () => {
+  const { hasPart, RT880_NO_SECTION } = await import("../../src/lib/radios.ts");
+  assert.ok(!["decoders", "decoders-pager", "decoders-pager-names"].some((p) => RT880_NO_SECTION.includes(p)));
+  assert.deepEqual(["0.89.0", "0.90.0"].map((v) => hasPart("rt880", "pager", `rt880-ui v${v}`)), [false, true]);
+  // the names' store never asks an older one for them (Decoders › Pager has it look), and reads and writes a v0.90's
+  const look = async (version: string) => {
+    await connect(RT880, version);
+    const { readMany } = link!;
+    let asked = 0;
+    link!.readMany = async (what, ...a) => (asked++, readMany.call(link, what, ...a));
+    lists.pager.ensure();
+    await new Promise((r) => setTimeout(r, 50));
+    return asked;
+  };
+  assert.deepEqual([await look("0.89.0"), lists.pager.error, lists.pager.nameOf(1_234_567)], [0, "", undefined]);
+  assert.ok((await look("0.90.0")) > 0);
+  assert.equal(lists.pager.error, "");
+  await link!.writeRecords(W.PAGER_NAME, [{ index: 3, record: pagerRecord({ capcode: 1_234_567, name: "Fire hall 3" }) }]);
+  await lists.pager.read();
+  assert.equal(lists.pager.nameOf(1_234_567), "Fire hall 3");
+});
+
 test("the APRS messages on a radio that sends no events: its newest asked for, the list read again only when it changed", async () => {
   const { aprs } = await import("../../src/lib/aprs.svelte.ts");
   const { hasPart, RT880_NO_SECTION } = await import("../../src/lib/radios.ts");
   assert.deepEqual(["0.83.0", "0.84.0"].map((v) => hasPart("rt880", "messages", `rt880-ui v${v}`)), [false, true]);
   assert.deepEqual(["0.87.0", "0.88.0"].map((v) => hasPart("rt880", "heard", `rt880-ui v${v}`)), [false, true]);
-  assert.ok(!["aprs-messages", "aprs-heard"].some((p) => RT880_NO_SECTION.includes(p)) && RT880_NO_SECTION.includes("aprs-map"));
+  assert.ok(!["aprs-messages", "aprs-heard", "aprs-map", "aprs-contacts", "aprs-quick", "aprs-settings"].some((p) => RT880_NO_SECTION.includes(p)));
   await connect(RT880, "0.84.0");
   const msg = (text: string, state = "pending", inbound = false) => ({ inbound, state, state_n: 0, tries: 0, ago_s: 5, peer: "Q0ABC-9", text });
   let list = [msg("one")];
@@ -340,15 +393,134 @@ test("every APRS page this radio is shown is in this app's build: App.svelte dra
   const read = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
   const [app, vite] = [read("src/App.svelte"), read("vite.config.js")];
   const tabs = [...app.matchAll(/id: "(aprs-\w+)"/g)].map((m) => m[1]).filter((p) => !RT880_NO_SECTION.includes(p));
-  assert.deepEqual(tabs, ["aprs-messages", "aprs-heard"]);
-  const out = new RegExp(`^${/\|(Aprs\(\?![^)]*\)\\\\w\+)/.exec(vite)![1].replace("\\\\", "\\")}$`);
-  assert.ok(out.test("AprsMap"));
-  for (const p of tabs) {
-    assert.ok(app.includes(`{:else if page === "${p}"}`), `${p} isn't drawn for the RT-880`);
-    assert.ok(!out.test(p.replace(/(^|-)(\w)/g, (_, _d, c) => c.toUpperCase())), `${p} is left out of the build`);
+  assert.deepEqual(tabs, ["aprs-messages", "aprs-quick", "aprs-heard", "aprs-map", "aprs-waypoints", "aprs-contacts", "aprs-settings"]);
+  const out = /\|pages\/\(\?:([^)]*)\)/.exec(vite)![1].split("|");
+  assert.ok(out.includes("Terminal"));
+  for (const p of [...tabs, "satellites", "decoders-pager", "decoders-pager-names"]) {
+    // (the map: only in a build with tiles to draw it on)
+    assert.ok(app.includes(`{:else if ${p === "aprs-map" ? "HAS_MAP && " : ""}page === "${p}"}`), `${p} isn't drawn for the RT-880`);
+    const file = p.replace("decoders-pager-names", "pagerNames").replace("decoders-pager", "pager").replace(/(^|-)(\w)/g, (_, _d, c) => c.toUpperCase());
+    assert.ok(!out.includes(file), `${p} is left out of the build`);
   }
+});
+
+test("Satellites on the RT-880: the page and the sync from the firmware that has them; the clock on every firmware", async () => {
+  const { satellites } = await import("../../src/lib/satellites.svelte.ts");
+  const { sites } = await import("../../src/lib/sites.svelte.ts");
+  const { hasPart, RT880_NO_SECTION } = await import("../../src/lib/radios.ts");
+  const { readFileSync } = await import("node:fs");
+  assert.deepEqual(["0.89.0", "0.90.0"].map((v) => hasPart("rt880", "satellites", `rt880-ui v${v}`)), [false, true]);
+  assert.ok(!RT880_NO_SECTION.includes("satellites") && RT880_NO_SECTION.includes("sstv"));
+  const text = readFileSync(new URL("../e2e/fixtures/satellites/sats.json", import.meta.url), "utf8");
+  sites.client.sats = async () => ({ text, kept: false }) as Awaited<ReturnType<typeof sites.client.sats>>;
+  for (const [v, on] of [["0.89.0", false], ["0.90.0", true]] as const) {
+    await connect(RT880, v);
+    // its places for them, none written yet (the records themselves: rt880-ui's linktest/tests/sats.rs)
+    const places = new Map<number, Uint8Array>();
+    let info: Uint8Array | null = null;
+    let clock = new Uint8Array(4);
+    const { readMany, writeRecords, ok } = link!;
+    const seen = { reads: 0, writes: 0, clocks: 0 };
+    const sat = (what: number) => what === W.SAT || what === W.SAT_INFO;
+    link!.readMany = async (what, ...a) => {
+      if (!sat(what)) return readMany.call(link, what, ...a);
+      seen.reads++;
+      return what === W.SAT ? new Map(places) : new Map(info ? [[0, info]] : []);
+    };
+    link!.writeRecords = async (what, ...a) => {
+      if (!sat(what)) return writeRecords.call(link, what, ...a);
+      seen.writes++;
+      for (const { index, record } of a[0] as { index: number; record: Uint8Array }[])
+        if (what === W.SAT_INFO) info = record;
+        else if (index === P.satAll) places.clear();
+        else places.set(index, record);
+      return undefined as never;
+    };
+    link!.ok = async (ty, p, ms) => {
+      if (ty !== P.msg.CLOCK) return ok.call(link, ty, p, ms);
+      if (p) (seen.clocks++, (clock = p));
+      return new Uint8Array([...clock, p || seen.clocks ? 2 : 0]);
+    };
+    satellites.toast = "";
+    assert.equal(satellites.supported, on);
+    await satellites.connected(link!);
+    assert.ok(seen.clocks > 0, "the radio's clock set");
+    assert.deepEqual([seen.reads > 0, seen.writes], [on, on ? 2 : 0]);
+    assert.equal(/picked satellites on the radio/.test(satellites.toast), on, satellites.toast);
+  }
+  assert.deepEqual(satellites.held!.map((s) => s.id), satellites.toWrite.map((s) => s.id));
 });
 
 function $snapshot<T>(v: T): T {
   return JSON.parse(JSON.stringify(v));
 }
+
+test("the RT-880G: waypoints and GPS once the radio has shown a receiver, 63 of them at most; a standard RT-880 as before", async () => {
+  const { hasPart, RT880_NO_SECTION } = await import("../../src/lib/radios.ts");
+  const { settingsView, settingsLen, useCoreFor } = await import("../../src/lib/core.ts");
+  const { readFileSync } = await import("node:fs");
+  const own = await import("../../src/core-wasm/core-rt880.js");
+  own.initSync({ module: readFileSync(new URL("../../src/core-wasm/core-rt880_bg.wasm", import.meta.url)) });
+  assert.deepEqual(["0.89.0", "0.90.0"].map((v) => hasPart("rt880", "waypoints", `rt880-ui v${v}`)), [false, true]);
+  assert.ok(!RT880_NO_SECTION.includes("aprs-waypoints"), "the page goes by radio.has");
+  const row = () => settingsView(new Uint8Array(settingsLen()), {}).groups.flatMap((g) => g.items).find((i) => i.id === "0 6 1")!;
+  /** The demo radio as an RT-880 with a receiver (its waypoints given out, 63 places) or without. */
+  const as = async (gps: boolean, version = "0.90.0") => {
+    await connect(RT880, version);
+    await useCoreFor(RT880); // (the demo radio put its own in use)
+    const { readMany, writeRecords } = link!;
+    const asked: number[] = [];
+    const [read, write] = [Link.prototype.readMany.bind(link!), Link.prototype.writeRecords.bind(link!)];
+    link!.readMany = async (what, ...a) => {
+      if (what === W.WAYPOINT) asked.push(a[1]);
+      return what === W.WAYPOINT && gps ? read(what, ...a) : readMany.call(link, what, ...a);
+    };
+    link!.writeRecords = async (what, ...a) => (what === W.WAYPOINT && gps ? write(what, ...a) : writeRecords.call(link, what, ...a));
+    await radio.lookGps(link!);
+    return asked;
+  };
+  const w = lists.waypoints;
+  try {
+    // before v0.90 it isn't even asked
+    assert.deepEqual([await as(true, "0.89.0"), radio.gps, radio.has("waypoints")], [[], false, false]);
+    assert.deepEqual([await as(false), radio.gps, radio.has("waypoints"), w.supported], [[1], false, false, false]);
+    assert.deepEqual([row().kind, row().note], ["readonly", "no GPS here"]);
+    await assert.rejects(w.readRadio(), /has no waypoints/);
+    await backUpAll();
+    assert.ok(!("waypoints" in (await savedParts())));
+    // a receiver
+    await as(true);
+    assert.deepEqual([radio.gps, radio.has("waypoints"), w.supported, w.max], [true, true, true, 63]);
+    assert.deepEqual([row().kind, row().note, row().choices.join(" ")], ["pick", "", "Off Auto On"]);
+    await w.read();
+    assert.equal(w.error, "");
+    const had = w.items.length;
+    w.add("Test hill", [10.5, 20.25]);
+    await w.startWrite();
+    await w.commitWrite();
+    const done = w.write as Extract<typeof w.write, { step: "done" }>;
+    assert.deepEqual([done.step, done.error, done.verified, w.items.length, w.items[0].name], ["done", "", true, had + 1, "Test hill"]);
+    w.write = null;
+    await backUpAll();
+    assert.match((await savedParts()).waypoints!, /Test hill/);
+    // the 64th is said before anything is sent
+    while (w.items.length < 64) w.add(`P${w.items.length}`, [1, w.items.length]);
+    await w.startWrite();
+    assert.ok(w.write?.step === "review" && w.write.plan.problems.some((p) => p === "64 waypoints: the radio keeps 63"));
+    w.write = null;
+    w.revert();
+    // what the radio's screen says later counts too (a receiver found after the connect)
+    await as(false);
+    const see = (text: string) => (radio as unknown as { setUi(u: unknown): void }).setUi(core.parseUi(text));
+    see("bar lock=0 battery=80 clock=\"\"\n");
+    assert.equal(radio.gps, false, "a standard radio says nothing of a GPS");
+    see("bar lock=0 gps=searching battery=80 clock=\"\"\n");
+    assert.deepEqual([radio.gps, radio.has("waypoints"), row().kind], [true, true, "pick"]);
+  } finally {
+    await as(false);
+    await useCoreFor(RT950);
+  }
+  // a Ferrite radio: all of it, 2,032
+  await connect(RT950);
+  assert.deepEqual([radio.has("waypoints"), w.max], [true, 2032]);
+});

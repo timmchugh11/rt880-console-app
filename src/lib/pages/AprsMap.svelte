@@ -38,7 +38,7 @@
   $effect(() => {
     if (connected && waypoints.ready) waypoints.ensure();
   });
-  const wps = $derived(showWp ? waypoints.items : []);
+  const wps = $derived(showWp && radio.has("waypoints") ? waypoints.items : []);
   const wpFocus = $derived(route.params.get("wp"));
 
   $effect(() => aprs.use());
@@ -59,7 +59,7 @@
         l.tileLayer(TILES, { maxZoom: 18, attribution: ATTRIBUTION }).addTo(map);
         // Decision 396: a right-click adds a waypoint there, on top (unwritten until Write, as APRS › Waypoints)
         map.on("contextmenu", (e) => {
-          if (!e.latlng || waypoints.items.length >= waypoints.max) return;
+          if (!e.latlng || waypoints.items.length >= waypoints.max || !radio.has("waypoints")) return;
           (e.originalEvent as Event | undefined)?.preventDefault();
           const name = `Waypoint ${waypoints.items.length + 1}`;
           waypoints.add(name, [e.latlng.lat, e.latlng.lng]);
@@ -185,7 +185,7 @@
     {:else if !connected}
       <span>Connect to put the stations the radio heard on the map.</span>
     {/if}
-    {#if waypoints.items.length || waypoints.base}
+    {#if radio.has("waypoints") && (waypoints.items.length || waypoints.base)}
       <label class="wp-toggle" title="The radio's waypoints (APRS › Waypoints), as diamonds">
         <input type="checkbox" bind:checked={showWp} aria-label="Show waypoints" />
         <span class="wp-key" aria-hidden="true"></span> Waypoints ({waypoints.items.length})

@@ -6,6 +6,7 @@
   import { library } from "../library.svelte";
   import { hm, passLong } from "../satpass";
   import { ATTRIBUTION, loadLeaflet, NO_TILES, TILES, type Leaflet, type LLayer, type LMap } from "../leaflet";
+  import { HAS_MAP } from "../edition";
 
   // `place`: the Near me place, else this computer's (the page finds it: decision 398); `placeNote` why there is none
   let {
@@ -16,7 +17,7 @@
     placeNote = "",
   }: { sat: SatRow; choices?: SatRow[]; onpick?: (id: number) => void; place: { lat: number; lon: number } | null; placeNote?: string } = $props();
 
-  let el: HTMLDivElement;
+  let el = $state<HTMLDivElement>();
   let map: LMap | null = $state(null);
   let L: Leaflet | null = $state(null);
   let mapError = $state("");
@@ -29,12 +30,14 @@
     return () => clearInterval(t);
   });
 
+  // (a build with no tiles to draw it on has the words alone)
   $effect(() => {
+    if (!HAS_MAP) return;
     let gone = false;
     loadLeaflet()
       .then((l) => {
         if (gone) return;
-        map = l.map(el, { worldCopyJump: true, minZoom: 1 }).setView([20, 0], 1);
+        map = l.map(el!, { worldCopyJump: true, minZoom: 1 }).setView([20, 0], 1);
         if (!NO_TILES) l.tileLayer(TILES, { maxZoom: 10, attribution: ATTRIBUTION }).addTo(map);
         L = l;
       })
@@ -108,7 +111,7 @@
     {/if}
   </div>
   {#if mapError}<p class="sub">{mapError}</p>{/if}
-  <div class="map" bind:this={el} aria-label={`${sat.short} on the map`}></div>
+  {#if HAS_MAP}<div class="map" bind:this={el} aria-label={`${sat.short} on the map`}></div>{/if}
 </div>
 
 <style>

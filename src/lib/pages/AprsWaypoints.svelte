@@ -8,6 +8,7 @@
   import { degrees, SOURCE_WORDS, waypoints, type WaypointItem } from "../lists.svelte";
   import { loadCore, parsePosition, positionView } from "../core";
   import { aprs, compass, distance, distText } from "../aprs.svelte";
+  import { HAS_MAP } from "../edition";
   import { href } from "../route.svelte";
   import { radio } from "../radio.svelte";
   import { parseGpx, toGpx } from "../gpx";
@@ -133,7 +134,7 @@
       <span class="side">{away(w) || where(w).grid}</span>
     {/snippet}
     {#snippet header(w)}
-      <a class="btn quiet" href={href("aprs-map", { wp: w.name })} title="This waypoint on the APRS map">Map</a>
+      {#if HAS_MAP}<a class="btn quiet" href={href("aprs-map", { wp: w.name })} title="This waypoint on the APRS map">Map</a>{/if}
       <button class="btn danger" aria-label={`Delete waypoint ${w.name}`} title="Delete this waypoint (undoable)" onclick={() => remove(w)}>Delete</button>
     {/snippet}
     {#snippet detail(w)}

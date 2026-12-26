@@ -11,7 +11,7 @@ It is Ferrite Console: Svelte 5 (Vite) over a Rust core compiled to WebAssembly,
 | Node | 22.18 or later (`.node-version`: what it is built with) |
 | Rust | through rustup; `rust-toolchain.toml` picks the version and adds wasm32 |
 | wasm-bindgen | 0.2.129 exactly: `cargo install wasm-bindgen-cli --version 0.2.129 --locked`, or its release's binary on the PATH |
-| Ferrite | v0.9.17 with the RT-880's patch, in `../ferrite`: `node tools/setup-ferrite.mjs` |
+| Ferrite | its commit 311d29e2 (main, 312 commits after v0.9.18) with the RT-880's patch, in `../ferrite`: `node tools/setup-ferrite.mjs` |
 | Python 3 | only for `tools/thirdparty.py` |
 | A linker for this computer, for the tests and the desktop app | Linux: `gcc`; macOS: Xcode's command line tools; Windows: the row below, or MSYS2 with Rust's GNU host |
 | The desktop app | [Tauri's own list](https://v2.tauri.app/start/prerequisites/) for your system. Windows: Visual Studio's Build Tools with "Desktop development with C++" and Rust's `x86_64-pc-windows-msvc` host |

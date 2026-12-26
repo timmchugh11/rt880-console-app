@@ -711,6 +711,12 @@ fn extras(ex: &str) -> Result<settings::Extras, JsError> {
     from_json(ex, "extras")
 }
 
+/// Whether this RT-880 has a GPS receiver (`settings::rt880_gps`).
+#[wasm_bindgen]
+pub fn rt880_gps(there: bool) {
+    settings::rt880_gps(there)
+}
+
 /// The record and the terminal-backed values (`ex`, JSON) as the menu shows them (`settings::View` as JSON).
 #[wasm_bindgen]
 pub fn settings_view(record: &[u8], ex: &str) -> Result<String, JsError> {
@@ -2018,21 +2024,26 @@ impl Rt880Update {
     }
 }
 
-/// A picked file's channel-name fonts as the DATA_WRITE payloads that put them where the radio says.
+/// A picked file's channel-name fonts, or its pages, as the DATA_WRITE payloads that put them where the radio says.
 #[wasm_bindgen]
-pub struct Rt880Fonts(Vec<u8>, Vec<Vec<u8>>);
+pub struct Rt880Part(Vec<u8>, Vec<Vec<u8>>);
 
 #[wasm_bindgen]
-impl Rt880Fonts {
-    /// `bin`: the whole file; `at` and `room`: the radio's answer. Throws when that isn't a place for them.
-    #[wasm_bindgen(constructor)]
-    pub fn new(bin: &[u8], at: u32, room: u32) -> Result<Rt880Fonts, JsError> {
+impl Rt880Part {
+    /// `bin`: the whole file; `places`: three numbers for each place it goes to, where and how much as the radio says, and 1
+    /// when what is there is this firmware's own. Throws when that isn't a place for them.
+    pub fn fonts(bin: &[u8], places: &[u32]) -> Result<Rt880Part, JsError> {
         let part = rt880boot::fonts(bin);
-        rt880boot::font_writes(part, at, room).map(|w| Rt880Fonts(part[..part.len().min(32)].to_vec(), w)).map_err(|e| JsError::new(&e))
+        let &[at, room, known] = places else { return Err(JsError::new("one place for the fonts")) };
+        rt880boot::font_writes(part, at, room, known == 1).map(|w| Rt880Part(part.to_vec(), w)).map_err(|e| JsError::new(&e))
     }
-    /// The part's header: a radio that has the same has these fonts.
-    pub fn header(&self) -> Vec<u8> {
-        self.0.clone()
+    pub fn pages(bin: &[u8], places: &[u32]) -> Result<Rt880Part, JsError> {
+        let places: Vec<_> = places.chunks_exact(3).map(|p| (p[0], p[1], p[2] == 1)).collect();
+        rt880boot::pages_writes(bin, &places).map(|w| Rt880Part(rt880boot::pages(bin).to_vec(), w)).map_err(|e| JsError::new(&e))
+    }
+    /// The part's first bytes (its header, or its table): a radio that has the same has this part.
+    pub fn head(&self, n: usize) -> Vec<u8> {
+        self.0[..n.min(self.0.len())].to_vec()
     }
     pub fn len(&self) -> usize {
         self.1.len()

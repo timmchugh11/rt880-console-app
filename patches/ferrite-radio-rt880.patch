@@ -1,21 +1,27 @@
-From 860be63709bd0cbb070c5fe1dd4d5ff18bfa9b3b Mon Sep 17 00:00:00 2001
+From 3ca72a7b0c2ff3cdbfc9e4eeda49a64cc44ae813 Mon Sep 17 00:00:00 2001
 From: timmchugh11 <timmchugh11@users.noreply.github.com>
-Date: Wed, 23 Dec 2026 01:23:35 +0000
-Subject: [PATCH 1/5] The RT-880 as a radio a build can be for (radio-rt880)
+Date: Sat, 26 Dec 2026 01:35:59 +0000
+Subject: [PATCH] The RT-880 as a radio a build can be for (radio-rt880), and
+ what it lacks
 
 ---
- crates/ferrite-app/Cargo.toml     |  1 +
- crates/ferrite-core/Cargo.toml    |  1 +
- crates/ferrite-core/src/chipid.rs |  2 +-
- crates/ferrite-core/src/model.rs  | 40 ++++++++++++++++++++++++-------
- crates/ferrite-ui/Cargo.toml      |  1 +
- 5 files changed, 35 insertions(+), 10 deletions(-)
+ crates/ferrite-app/Cargo.toml            |   1 +
+ crates/ferrite-app/src/aprs.rs           |   2 +-
+ crates/ferrite-app/src/lacks.rs          | 165 +++++++++++++++++++++++
+ crates/ferrite-app/src/lib.rs            |   1 +
+ crates/ferrite-app/src/screens/groups.rs |  17 ++-
+ crates/ferrite-core/Cargo.toml           |   1 +
+ crates/ferrite-core/src/chipid.rs        |   2 +-
+ crates/ferrite-core/src/model.rs         |  40 ++++--
+ crates/ferrite-ui/Cargo.toml             |   1 +
+ 9 files changed, 214 insertions(+), 16 deletions(-)
+ create mode 100644 crates/ferrite-app/src/lacks.rs
 
 diff --git a/crates/ferrite-app/Cargo.toml b/crates/ferrite-app/Cargo.toml
-index fadb6fe9..14c06b69 100644
+index f9b1cdc3..9845a26b 100644
 --- a/crates/ferrite-app/Cargo.toml
 +++ b/crates/ferrite-app/Cargo.toml
-@@ -26,6 +26,7 @@ line-cmds = []
+@@ -28,6 +28,7 @@ line-cmds = []
  # The radio this build is for (ferrite_core::model). Without it: the RT-950 Pro. Only the top-level binaries turn
  # it on (firmware, reader, restorer, sim, sim-web); a library never does, so a build is for one radio throughout.
  radio-rm08 = ["ferrite-core/radio-rm08", "ferrite-ui/radio-rm08", "cat", "bt-audio", "usb-head", "drive-view"]
@@ -23,11 +29,275 @@ index fadb6fe9..14c06b69 100644
  # CAT control over a serial port (LINK-81, `cat.rs`): the RM-08's USB serial port. On with radio-rm08 only.
  cat = ["ferrite-core/cat"]
  # The dual-mode Bluetooth audio module (the RM-08's): its Link status row and the terminal's `bt`.
+diff --git a/crates/ferrite-app/src/aprs.rs b/crates/ferrite-app/src/aprs.rs
+index 1d8da1cc..5c8b8831 100644
+--- a/crates/ferrite-app/src/aprs.rs
++++ b/crates/ferrite-app/src/aprs.rs
+@@ -1090,7 +1090,7 @@ impl App {
+     /// 0 5 6 1 by the knob.
+     pub(crate) fn step_beacon(&mut self, d: i32) {
+         let at = if self.aprs.smart() { DROPPED } else { self.aprs.mode() as usize };
+-        let mut i = (at as i32 + d).rem_euclid(BEACON_STEPS as i32) as usize;
++        let mut i = crate::lacks::turn(&[5, 6, 1], at as u8, d).map_or((at as i32 + d).rem_euclid(BEACON_STEPS as i32) as usize, |i| i as usize);
+         // APRS-29.2: a tracker always beacons, so Tracker's steps skip off and manual
+         let dir = if d < 0 { -1 } else { 1 };
+         while self.set.aprs_select() == 1 && i < TIMED {
+diff --git a/crates/ferrite-app/src/lacks.rs b/crates/ferrite-app/src/lacks.rs
+new file mode 100644
+index 00000000..30b94b9d
+--- /dev/null
++++ b/crates/ferrite-app/src/lacks.rs
+@@ -0,0 +1,165 @@
++//! What a radio lacks of the settings menu (UI-RULES.md 2 and 13): a row it can't use keeps its number, greyed with
++//! why, and a setting it takes fewer values for steps through those alone. In one table by radio ([`MODEL`]), for one
++//! that lacks much of it: the RT-880, whose own firmware greys the same rows in the same words. The RT-950 Pro and the
++//! RM-08 have empty tables, so the checks fold away (the RM-08's few rows are `groups::greyed`'s own).
++
++use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
++use ferrite_core::model::MODEL;
++
++/// Why, and the menu paths (MENU 0 ...) greyed for it: a group's or a list's covers every row under it.
++type Lacks = &'static [(&'static str, &'static [&'static [u8]])];
++
++const LACKS: Lacks = if MODEL.id == 0xF8 { RT880 } else { &[] };
++
++const RT880: Lacks = &[
++    (
++        "no GPS here",
++        &[
++            &[5, 6, 6], &[6, 1], &[6, 2], &[6, 7], &[6, 8], &[7, 5, 4],
++        ],
++    ),
++    (
++        "not on the RT-880",
++        &[&[3, 7], &[4, 8], &[8, 8, 5], &[9, 9]],
++    ),
++    (
++        "not built yet",
++        &[&[5, 9, 5], &[5, 9, 8], &[9, 7, 1]],
++    ),
++    ("the region's", &[&[5, 4]]),
++    ("always Low here", &[&[5, 6, 3]]),
++    ("one receiver here", &[&[5, 9, 7]]),
++    ("always on", &[&[4, 3]]),
++    ("every speed at once", &[&[4, 2, 5]]),
++    ("US/CA only", &[&[4, 5]]), // there is no SAME anywhere else, and this firmware has none
++    ("not proven here", &[&[7, 5, 9], &[8, 2]]),
++    ("same input here", &[&[8, 3, 2]]),
++    ("off: it clips voices", &[&[8, 8, 9]]),
++    ("one PTT here", &[&[9, 1, 4]]),
++    ("the cable only", &[&[5, 8], &[9, 2]]),
++    ("the chip decides", &[&[9, 5]]),
++];
++
++/// Why this radio has none of ACARS's own frequencies (ACARS-3.2: Console's, no row of the menu), if it has none.
++pub const NO_OWN_ACARS: Option<&str> = if MODEL.id == 0xF8 { Some("not on the RT-880") } else { None };
++
++/// What the RT-880G has of the RT-880's "no GPS here": it is the same radio with a GPS receiver put in, and only a radio itself can
++/// say which it is ([`set_gps`]).
++const WITH_GPS: &[&[u8]] = &[&[5, 6, 6], &[6, 1], &[6, 2], &[6, 7], &[6, 8], &[7, 5, 4]];
++static GPS: AtomicBool = AtomicBool::new(false);
++
++/// This RT-880 has a receiver, or not (what it is until it says so). Nothing on any other radio.
++pub fn set_gps(there: bool) {
++    GPS.store(there, Relaxed);
++}
++
++/// Whether this radio has no GPS receiver: its clock has no GPS choice either.
++pub fn no_gps() -> bool {
++    ferrite_core::model::NO_GPS && !GPS.load(Relaxed)
++}
++
++/// Why this radio lacks the setting at menu path `p`, if it does. (Console shows its rows by this too.)
++pub fn lacked(p: &[u8]) -> Option<&'static str> {
++    if MODEL.id == 0xF8 && !no_gps() && WITH_GPS.iter().any(|r| p.starts_with(r)) {
++        return None;
++    }
++    LACKS.iter().find(|(_, rows)| rows.iter().any(|r| p.starts_with(r))).map(|(why, _)| *why)
++}
++
++/// A setting's menu path and the values it takes, as stored, from the lowest.
++type Takes = &'static [(&'static [u8], &'static [u8])];
++
++const TAKES: Takes = if MODEL.id == 0xF8 { RT880_TAKES } else { &[] };
++
++const RT880_TAKES: Takes = &[
++    (&[3, 1, 2], &[6, 7, 8, 10, 11, 13]),    // 5, 6.25, 8.33, 12.5, 25, 100 kHz
++    (&[3, 1, 3], &[5, 10, 20, 50, 100]),     // 0.5, 1, 2, 5, 10 ms
++    (&[5, 3], &[0, 2]),                      // APRS mode: Off, On (KISS on the radio itself)
++    (&[5, 6, 1], &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]), // beacons: Smart with a GPS receiver alone ([`step`])
++    (&[8, 1], &[1, 2, 4, 6]),                // 30, 60, 120, 180 s
++    (&[8, 5, 3], &[50, 70, 100, 150, 200]),  // ms
++    (&[8, 5, 5], &[0, 10, 30, 50, 100]),     // 0, 100, 300, 500, 1000 ms
++];
++
++/// [`step`] for a choice that goes round.
++pub(crate) fn turn(p: &[u8], v: u8, d: i32) -> Option<u8> {
++    step(p, v, d).map(|n| if n != v { n } else { step(p, v, -99 * d.signum()).unwrap_or(v) })
++}
++
++/// The setting at `p`, at `v`, turned `d` steps where this radio takes only some of its values: the next it takes, from
++/// one it doesn't too (a file's), stopping at the ends. None where it takes them all.
++pub(crate) fn step(p: &[u8], v: u8, d: i32) -> Option<u8> {
++    let (_, takes) = TAKES.iter().find(|(q, _)| *q == p && (no_gps() || p != [5, 6, 1]))?;
++    Some((0..d.abs()).fold(v, |v, _| {
++        let next = if d > 0 { takes.iter().find(|t| **t > v) } else { takes.iter().rev().find(|t| **t < v) };
++        *next.unwrap_or(&v)
++    }))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::screens::groups;
++    use crate::App;
++
++    /// Each path is a row (or a whole group) of the menu, named once, and no other covers it; the values a setting
++    /// takes go up.
++    #[test]
++    fn tables_name_menu_rows() {
++        let all: std::vec::Vec<&[u8]> = RT880.iter().flat_map(|(_, r)| r.iter().copied()).collect();
++        for (i, p) in all.iter().enumerate() {
++            assert!(p.len() == 1 || groups::entry_of(p).is_some_and(|e| !e.name().is_empty()), "0 {p:?}: not a row");
++            assert!(!all.iter().enumerate().any(|(j, q)| i != j && p.starts_with(q)), "0 {p:?}: covered already");
++        }
++        for (p, takes) in RT880_TAKES {
++            assert!(groups::is_settable(p) && takes.windows(2).all(|w| w[0] < w[1]), "0 {p:?}: {takes:?}");
++        }
++    }
++
++    /// The RT-880's rows are greyed with their reason and the knob steps through what it takes, from a value it doesn't
++    /// (90 s) to the next it does; its clock has no GPS choice. No other radio has a table.
++    #[test]
++    fn rows_greyed_and_steps_by_radio() {
++        let mut app = App::new(crate::tests::set(), crate::tests::alert());
++        if MODEL.id != 0xF8 {
++            assert!(LACKS.is_empty() && TAKES.is_empty() && lacked(&[3, 4]).is_none() && step(&[8, 1], 3, 1).is_none());
++            return;
++        }
++        for (why, rows) in LACKS {
++            for p in *rows {
++                assert_eq!(groups::greyed(&app, p), Some(*why), "0 {p:?}");
++            }
++        }
++        assert_eq!(groups::greyed(&app, &[5, 6, 1]), None, "beacons it has");
++        assert_eq!(groups::greyed(&app, &[9, 9, 1]), Some("not on the RT-880"), "a row of a group it lacks");
++        assert_eq!(groups::greyed(&app, &[1, 1]), None);
++        // the RT-880G, once it has said so: those rows and the clock's four choices; nothing else changes
++        let grey = |app: &App| -> std::vec::Vec<&[u8]> { LACKS.iter().flat_map(|(_, r)| r.iter().copied()).filter(|p| groups::greyed(app, p).is_some()).collect() };
++        let without = grey(&app);
++        set_gps(true);
++        assert_eq!(without.iter().filter(|p| !WITH_GPS.contains(*p)).count(), grey(&app).len());
++        assert!(WITH_GPS.iter().all(|p| without.contains(p) && lacked(p).is_none()));
++        let clocks: std::vec::Vec<(u8, bool)> = (0..4).map(|_| (groups::change(&mut app, &[6, 6], 1), (app.settings().clock, app.settings().clock_gps)).1).collect();
++        assert_eq!(clocks, std::vec![(0, false), (1, true), (1, false), (0, true)]);
++        assert_eq!(step(&[5, 6, 1], 9, 1), None, "Smart beacons after the longest interval");
++        set_gps(false);
++        assert_eq!((grey(&app), step(&[5, 6, 1], 9, 1)), (without, Some(9)));
++        let mut walk = |from: u8, d: i32| {
++            app.settings_mut().tx_timeout = from;
++            (0..3).map(|_| (groups::change(&mut app, &[8, 1], d), app.settings().tx_timeout).1).collect::<std::vec::Vec<u8>>()
++        };
++        assert_eq!((walk(1, 1), walk(3, 1), walk(3, -1)), (std::vec![2, 4, 6], std::vec![4, 6, 6], std::vec![2, 1, 1]));
++        for (p, takes) in TAKES {
++            assert!(takes.windows(2).all(|w| step(p, w[0], 1) == Some(w[1]) && step(p, w[1], -1) == Some(w[0])));
++        }
++        app.settings_mut().scope_dwell = 100;
++        groups::change(&mut app, &[3, 1, 3], -2);
++        assert_eq!(app.settings().scope_dwell, 20, "0 3 1 3: 10, 5, 2 ms");
++        let clock = |app: &App| (app.settings().clock, app.settings().clock_gps);
++        assert_eq!(clock(&app), (0, true));
++        groups::change(&mut app, &[6, 6], 1);
++        assert_eq!(clock(&app), (1, true), "12 h, the GPS flag left as it was");
++        groups::change(&mut app, &[6, 6], 1);
++        assert_eq!(clock(&app), (0, true));
++    }
++}
+\ No newline at end of file
+diff --git a/crates/ferrite-app/src/lib.rs b/crates/ferrite-app/src/lib.rs
+index b980c2cd..93436e69 100644
+--- a/crates/ferrite-app/src/lib.rs
++++ b/crates/ferrite-app/src/lib.rs
+@@ -49,6 +49,7 @@ pub mod drive;
+ pub mod frames;
+ pub mod gpsdata;
+ pub mod keys;
++pub mod lacks;
+ pub mod lights;
+ pub mod local;
+ pub mod lpm;
+diff --git a/crates/ferrite-app/src/screens/groups.rs b/crates/ferrite-app/src/screens/groups.rs
+index 034d899f..55fffd94 100644
+--- a/crates/ferrite-app/src/screens/groups.rs
++++ b/crates/ferrite-app/src/screens/groups.rs
+@@ -17,6 +17,7 @@ use crate::aprs::AprsCfg;
+ use crate::chan::ChannelStore;
+ use crate::hints;
+ use crate::keys::{KeyEvent, Press};
++use crate::lacks::no_gps;
+ use crate::settings::*;
+ use crate::slot::Item;
+ use crate::{App, Screen, MENU_TIMEOUT_MS};
+@@ -506,6 +507,9 @@ pub(crate) const DRY_ONLY_WHY: &str = "always on";
+ 
+ /// Why an item can't be used here, if it can't (MENU-14).
+ pub(crate) fn greyed(app: &App, p: &[u8]) -> Option<&'static str> {
++    if let Some(why) = crate::lacks::lacked(p) {
++        return Some(why); // rule 13: this radio hasn't got it
++    }
+     match p {
+         [4, 5, ..] if !app.set.wx_region() => Some("US/CA only"), // WX-3
+         [5, 6, 1] if app.kiss_holds_aprs().is_some() => app.kiss_holds_aprs(), // KISS-10, LINK-83 (0 5 3 stays open)
+@@ -1207,10 +1211,10 @@ pub(crate) fn wired(app: &App, dev: &Device, p: &[u8], b: &mut Buf<24>) -> Optio
+         }
+         [6, 6] => {
+             pick(b, &CLOCKS, s.clock);
+-            if s.clock_gps {
++            if s.clock_gps && !no_gps() {
+                 b.push(b", GPS");
+             }
+-            s.clock != 0 || !s.clock_gps
++            s.clock != 0 || !s.clock_gps && !no_gps()
+         }
+         [7, 3, 2] => {
+             b.set(POWER_ON.at(s.pon as usize % POWER_ON.len()).as_bytes());
+@@ -1475,6 +1479,7 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
+             let i = ORDER.iter().position(|&m| m == s.lpm).unwrap_or(0) as u8;
+             app.set_lpm_mode(ORDER[cycle(i, d, LPM_MODES.len()) as usize]);
+         }
++        [6, 6] if no_gps() => s.clock = cycle(s.clock.min(1), d, 2), // 24 h, 12 h
+         [6, 6] => {
+             // 24 h + GPS, 24 h, 12 h + GPS, 12 h
+             let v = cycle(s.clock.min(1) * 2 + !s.clock_gps as u8, d, 4);
+@@ -1501,10 +1506,11 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
+         [3, 1, 3] => {
+             let v = s.scope_dwell.clamp(1, 100) as i32;
+             let step = if v + d > 10 && v >= 10 { 10 } else { 1 };
+-            s.scope_dwell = (v + d * step).clamp(1, 100) as u8;
++            s.scope_dwell = crate::lacks::step(p, v as u8, d).unwrap_or((v + d * step).clamp(1, 100) as u8);
+         }
+         [5, 3] => {
+-            let v = cycle(app.set.aprs_select(), d, crate::settings::APRS_MODES.len());
++            let at = app.set.aprs_select();
++            let v = crate::lacks::turn(p, at, d).unwrap_or_else(|| cycle(at, d, crate::settings::APRS_MODES.len()));
+             app.set_aprs_select(v); // APRS-29.2
+         }
+         [5, 8] => {
+@@ -1570,7 +1576,8 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
+                 Kind::Names(l) => cycle(v, d, l.len()),
+                 Kind::Stops(l) => (v as i32 + d).clamp(0, l.len() as i32 - 1) as u8,
+                 Kind::Round(n, _) => cycle(v, d, n as usize),
+-                Kind::Level(lo, hi, step, _) => (v.clamp(lo, hi) as i32 + d * step as i32).clamp(lo as i32, hi as i32) as u8,
++                Kind::Level(lo, hi, step, _) => crate::lacks::step(p, v, d)
++                    .unwrap_or((v.clamp(lo, hi) as i32 + d * step as i32).clamp(lo as i32, hi as i32) as u8),
+                 Kind::Special => return false,
+             };
+             r.set(app.set, &mut app.aprs, v);
 diff --git a/crates/ferrite-core/Cargo.toml b/crates/ferrite-core/Cargo.toml
-index 7dfe9452..6df2b742 100644
+index 1516301f..134b9488 100644
 --- a/crates/ferrite-core/Cargo.toml
 +++ b/crates/ferrite-core/Cargo.toml
-@@ -14,6 +14,7 @@ bench = []
+@@ -16,6 +16,7 @@ bench = []
  # The radio this build is for (ferrite_core::model). Without it: the RT-950 Pro. Only the top-level binaries turn
  # it on (firmware, reader, restorer, sim, sim-web); a library never does, so a build is for one radio throughout.
  radio-rm08 = ["cat", "bt-audio"]
@@ -49,7 +319,7 @@ index 9d543e88..75aadfa3 100644
          }
          assert_eq!(mcu_name(0x7005_0353), Some("AT32F407AVGT7"));
 diff --git a/crates/ferrite-core/src/model.rs b/crates/ferrite-core/src/model.rs
-index 84d072a0..83a091b4 100644
+index 9faba95b..dd72c372 100644
 --- a/crates/ferrite-core/src/model.rs
 +++ b/crates/ferrite-core/src/model.rs
 @@ -1,9 +1,10 @@
@@ -111,7 +381,7 @@ index 84d072a0..83a091b4 100644
  // The app starts inside the flash, which ends on a 64 KB boundary at most at 1 MB.
  const _: () = assert!(MODEL.app_base < MODEL.flash_end && MODEL.flash_end <= 0x0810_0000 && MODEL.flash_end & 0xFFFF == 0);
  
-@@ -122,6 +140,9 @@ pub const MIC_ON_UART4: bool = MODEL.id == 2;
+@@ -129,6 +147,9 @@ pub const MIC_ON_UART4: bool = MODEL.id == 2;
  /// against the lead's RF pick-up. A constant, so the check folds away.
  pub const CABLE_KEYS: bool = MODEL.id == 2;
  
@@ -121,7 +391,7 @@ index 84d072a0..83a091b4 100644
  /// The screen light is on or off, never dimmed (DISP-16 on the RM-08, decided Dec 9, 2026): its PWM, at any duty
  /// short of full, is heard as noise in the RM-08's receiver. Stock V0.14 only ever switches PC6 (0x08018614). Full
  /// on is a steady pin (no edges), so the light is full or dark, and 0 7 4 2 (Brightness) is greyed.
-@@ -203,10 +224,11 @@ mod tests {
+@@ -210,10 +231,11 @@ mod tests {
          assert_eq!(MODEL.tag[12..], [0; 4]);
      }
  
@@ -136,10 +406,10 @@ index 84d072a0..83a091b4 100644
      }
  
 diff --git a/crates/ferrite-ui/Cargo.toml b/crates/ferrite-ui/Cargo.toml
-index 6613b411..d8796a3f 100644
+index e4fa20ff..4b8aa631 100644
 --- a/crates/ferrite-ui/Cargo.toml
 +++ b/crates/ferrite-ui/Cargo.toml
-@@ -20,6 +20,7 @@ clipcheck = ["std"]
+@@ -24,6 +24,7 @@ contrast = ["std"]
  # it on (firmware, reader, restorer, sim, sim-web); a library never does, so a build is for one radio throughout.
  # It also picks the text roles' sizes (`fonts`): the RM-08's text is never under 16 px.
  radio-rm08 = ["ferrite-core/radio-rm08", "ui-rm08"]
@@ -147,353 +417,6 @@ index 6613b411..d8796a3f 100644
  # The UI an image is built with (`fonts`, and each screen's `layout` file): at most one. None is `ui-rt950`, the
  # RT-950 Pro's own; `ui-rm08` the RM-08's landscape screens in 16 px text (radio-rm08 turns it on); `ui-rt950xl`
  # Ferrite XL, the RT-950 Pro's portrait screens in 16 px text, for old eyes.
--- 
-2.50.1.windows.1
-
-
-From fe092e6eaa35c467a77867ee79859fd884c83c23 Mon Sep 17 00:00:00 2001
-From: timmchugh11 <timmchugh11@users.noreply.github.com>
-Date: Wed, 23 Dec 2026 01:23:35 +0000
-Subject: [PATCH 2/5] What the RT-880 lacks of the settings menu: greyed, and
- fewer choices, from one table
-
----
- crates/ferrite-app/src/lacks.rs          | 117 +++++++++++++++++++++++
- crates/ferrite-app/src/lib.rs            |   1 +
- crates/ferrite-app/src/screens/groups.rs |  14 ++-
- 3 files changed, 128 insertions(+), 4 deletions(-)
- create mode 100644 crates/ferrite-app/src/lacks.rs
-
-diff --git a/crates/ferrite-app/src/lacks.rs b/crates/ferrite-app/src/lacks.rs
-new file mode 100644
-index 00000000..06055d62
---- /dev/null
-+++ b/crates/ferrite-app/src/lacks.rs
-@@ -0,0 +1,117 @@
-+//! What a radio lacks of the settings menu (UI-RULES.md 2 and 13): a row it can't use keeps its number, greyed with
-+//! why, and a setting it takes fewer values for steps through those alone. In one table by radio ([`MODEL`]), for one
-+//! that lacks much of it: the RT-880, whose own firmware greys the same rows in the same words. The RT-950 Pro and the
-+//! RM-08 have empty tables, so the checks fold away (the RM-08's few rows are `groups::greyed`'s own).
-+
-+use ferrite_core::model::MODEL;
-+
-+/// Why, and the menu paths (MENU 0 ...) greyed for it: a group's or a list's covers every row under it.
-+type Lacks = &'static [(&'static str, &'static [&'static [u8]])];
-+
-+const LACKS: Lacks = if MODEL.id == 0xF8 { RT880 } else { &[] };
-+
-+const RT880: Lacks = &[
-+    ("no GPS here", &[&[2, 5], &[6, 1], &[6, 2], &[6, 3], &[6, 4], &[6, 7], &[6, 8], &[7, 5, 4]]),
-+    (
-+        "not on the RT-880",
-+        &[&[3, 6], &[3, 7], &[3, 8], &[4, 2], &[4, 5], &[4, 6], &[4, 8], &[5], &[6, 9], &[7, 5, 5], &[7, 5, 6], &[8, 8, 5]],
-+    ),
-+    (
-+        "not built yet",
-+        &[
-+            &[1, 4], &[1, 5], &[1, 6], &[3, 4], &[4, 4], &[4, 7], &[7, 4, 5], &[7, 5, 2], &[7, 5, 3], &[7, 5, 7], &[7, 5, 8],
-+            &[7, 6], &[7, 7, 2], &[7, 7, 3], &[7, 8], &[8, 2], &[8, 3, 2], &[8, 5, 4], &[8, 8, 1], &[9, 3], &[9, 7], &[9, 9],
-+        ],
-+    ),
-+    ("type it on home", &[&[3, 3]]),
-+    ("always on", &[&[4, 3]]),
-+    ("not proven here", &[&[7, 5, 9]]),
-+    ("off: it clips voices", &[&[8, 8, 9]]),
-+    ("one PTT here", &[&[9, 1, 4]]),
-+    ("the cable only", &[&[9, 2]]),
-+    ("the chip decides", &[&[9, 5]]),
-+];
-+
-+/// Why this radio lacks the setting at menu path `p`, if it does. (Console shows its rows by this too.)
-+pub fn lacked(p: &[u8]) -> Option<&'static str> {
-+    LACKS.iter().find(|(_, rows)| rows.iter().any(|r| p.starts_with(r))).map(|(why, _)| *why)
-+}
-+
-+/// A setting's menu path and the values it takes, as stored, from the lowest.
-+type Takes = &'static [(&'static [u8], &'static [u8])];
-+
-+const TAKES: Takes = if MODEL.id == 0xF8 { RT880_TAKES } else { &[] };
-+
-+const RT880_TAKES: Takes = &[
-+    (&[3, 1, 2], &[6, 7, 8, 10, 11, 13]),    // 5, 6.25, 8.33, 12.5, 25, 100 kHz
-+    (&[3, 1, 3], &[5, 10, 20, 50, 100]),     // 0.5, 1, 2, 5, 10 ms
-+    (&[8, 1], &[1, 2, 4, 6]),                // 30, 60, 120, 180 s
-+    (&[8, 5, 3], &[50, 70, 100, 150, 200]),  // ms
-+    (&[8, 5, 5], &[0, 10, 30, 50, 100]),     // 0, 100, 300, 500, 1000 ms
-+];
-+
-+/// The setting at `p`, at `v`, turned `d` steps where this radio takes only some of its values: the next it takes, from
-+/// one it doesn't too (a file's), stopping at the ends. None where it takes them all.
-+pub(crate) fn step(p: &[u8], v: u8, d: i32) -> Option<u8> {
-+    let (_, takes) = TAKES.iter().find(|(q, _)| *q == p)?;
-+    Some((0..d.abs()).fold(v, |v, _| {
-+        let next = if d > 0 { takes.iter().find(|t| **t > v) } else { takes.iter().rev().find(|t| **t < v) };
-+        *next.unwrap_or(&v)
-+    }))
-+}
-+
-+#[cfg(test)]
-+mod tests {
-+    use super::*;
-+    use crate::screens::groups;
-+    use crate::App;
-+
-+    /// Each path is a row (or a whole group) of the menu, named once, and no other covers it; the values a setting
-+    /// takes go up.
-+    #[test]
-+    fn tables_name_menu_rows() {
-+        let all: std::vec::Vec<&[u8]> = RT880.iter().flat_map(|(_, r)| r.iter().copied()).collect();
-+        for (i, p) in all.iter().enumerate() {
-+            assert!(p.len() == 1 || groups::entry_of(p).is_some_and(|e| !e.name().is_empty()), "0 {p:?}: not a row");
-+            assert!(!all.iter().enumerate().any(|(j, q)| i != j && p.starts_with(q)), "0 {p:?}: covered already");
-+        }
-+        for (p, takes) in RT880_TAKES {
-+            assert!(groups::is_settable(p) && takes.windows(2).all(|w| w[0] < w[1]), "0 {p:?}: {takes:?}");
-+        }
-+    }
-+
-+    /// The RT-880's rows are greyed with their reason and the knob steps through what it takes, from a value it doesn't
-+    /// (90 s) to the next it does; its clock has no GPS choice. No other radio has a table.
-+    #[test]
-+    fn rows_greyed_and_steps_by_radio() {
-+        let mut app = App::new(crate::tests::set(), crate::tests::alert());
-+        if MODEL.id != 0xF8 {
-+            assert!(LACKS.is_empty() && TAKES.is_empty() && lacked(&[3, 4]).is_none() && step(&[8, 1], 3, 1).is_none());
-+            return;
-+        }
-+        for (why, rows) in LACKS {
-+            for p in *rows {
-+                assert_eq!(groups::greyed(&app, p), Some(*why), "0 {p:?}");
-+            }
-+        }
-+        assert_eq!(groups::greyed(&app, &[5, 6, 1]), Some("not on the RT-880"), "a row of a group it lacks");
-+        assert_eq!(groups::greyed(&app, &[1, 1]), None);
-+        let mut walk = |from: u8, d: i32| {
-+            app.settings_mut().tx_timeout = from;
-+            (0..3).map(|_| (groups::change(&mut app, &[8, 1], d), app.settings().tx_timeout).1).collect::<std::vec::Vec<u8>>()
-+        };
-+        assert_eq!((walk(1, 1), walk(3, 1), walk(3, -1)), (std::vec![2, 4, 6], std::vec![4, 6, 6], std::vec![2, 1, 1]));
-+        for (p, takes) in TAKES {
-+            assert!(takes.windows(2).all(|w| step(p, w[0], 1) == Some(w[1]) && step(p, w[1], -1) == Some(w[0])));
-+        }
-+        app.settings_mut().scope_dwell = 100;
-+        groups::change(&mut app, &[3, 1, 3], -2);
-+        assert_eq!(app.settings().scope_dwell, 20, "0 3 1 3: 10, 5, 2 ms");
-+        let clock = |app: &App| (app.settings().clock, app.settings().clock_gps);
-+        assert_eq!(clock(&app), (0, true));
-+        groups::change(&mut app, &[6, 6], 1);
-+        assert_eq!(clock(&app), (1, true), "12 h, the GPS flag left as it was");
-+        groups::change(&mut app, &[6, 6], 1);
-+        assert_eq!(clock(&app), (0, true));
-+    }
-+}
-diff --git a/crates/ferrite-app/src/lib.rs b/crates/ferrite-app/src/lib.rs
-index 8cd1abcc..a82be0ce 100644
---- a/crates/ferrite-app/src/lib.rs
-+++ b/crates/ferrite-app/src/lib.rs
-@@ -49,6 +49,7 @@ pub mod drive;
- pub mod frames;
- pub mod gpsdata;
- pub mod keys;
-+pub mod lacks;
- pub mod lights;
- pub mod local;
- pub mod lpm;
-diff --git a/crates/ferrite-app/src/screens/groups.rs b/crates/ferrite-app/src/screens/groups.rs
-index 3dd6c858..139f57d6 100644
---- a/crates/ferrite-app/src/screens/groups.rs
-+++ b/crates/ferrite-app/src/screens/groups.rs
-@@ -20,6 +20,7 @@ use crate::settings::*;
- use crate::slot::Item;
- use crate::{App, Screen, MENU_TIMEOUT_MS};
- use ferrite_core::keys::Key;
-+use ferrite_core::model::NO_GPS;
- use ferrite_core::msg::{CalState, Device, RadioCmd};
- use ferrite_core::strtab::List;
- use ferrite_core::VERSION;
-@@ -505,6 +506,9 @@ pub(crate) const DRY_ONLY_WHY: &str = "always on";
- 
- /// Why an item can't be used here, if it can't (MENU-14).
- pub(crate) fn greyed(app: &App, p: &[u8]) -> Option<&'static str> {
-+    if let Some(why) = crate::lacks::lacked(p) {
-+        return Some(why); // rule 13: this radio hasn't got it
-+    }
-     match p {
-         [4, 5, ..] if !app.set.wx_region() => Some("US/CA only"), // WX-3
-         [5, 6, 1] if app.kiss_holds_aprs().is_some() => app.kiss_holds_aprs(), // KISS-10, LINK-83 (0 5 3 stays open)
-@@ -1039,10 +1043,10 @@ pub(crate) fn wired(app: &App, dev: &Device, p: &[u8], b: &mut Buf<24>) -> Optio
-         }
-         [6, 6] => {
-             pick(b, &CLOCKS, s.clock);
--            if s.clock_gps {
-+            if s.clock_gps && !NO_GPS {
-                 b.push(b", GPS");
-             }
--            s.clock != 0 || !s.clock_gps
-+            s.clock != 0 || !s.clock_gps && !NO_GPS
-         }
-         [7, 3, 2] => {
-             b.set(POWER_ON.at(s.pon as usize % POWER_ON.len()).as_bytes());
-@@ -1362,6 +1366,7 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
-             let i = ORDER.iter().position(|&m| m == s.lpm).unwrap_or(0) as u8;
-             app.set_lpm_mode(ORDER[cycle(i, d, LPM_MODES.len()) as usize]);
-         }
-+        [6, 6] if NO_GPS => s.clock = cycle(s.clock.min(1), d, 2), // 24 h, 12 h
-         [6, 6] => {
-             // 24 h + GPS, 24 h, 12 h + GPS, 12 h
-             let v = cycle(s.clock.min(1) * 2 + !s.clock_gps as u8, d, 4);
-@@ -1388,7 +1393,7 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
-         [3, 1, 3] => {
-             let v = s.scope_dwell.clamp(1, 100) as i32;
-             let step = if v + d > 10 && v >= 10 { 10 } else { 1 };
--            s.scope_dwell = (v + d * step).clamp(1, 100) as u8;
-+            s.scope_dwell = crate::lacks::step(p, v as u8, d).unwrap_or((v + d * step).clamp(1, 100) as u8);
-         }
-         [5, 3] => {
-             let v = cycle(app.set.aprs_select(), d, crate::settings::APRS_MODES.len());
-@@ -1471,7 +1476,8 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
-                 Kind::Flip(_) => (v == 0) as u8,
-                 Kind::Pick(l) => cycle(v, d, l.len()),
-                 Kind::Round(n, _) => cycle(v, d, n as usize),
--                Kind::Level(lo, hi, step, _) => (v.clamp(lo, hi) as i32 + d * step as i32).clamp(lo as i32, hi as i32) as u8,
-+                Kind::Level(lo, hi, step, _) => crate::lacks::step(p, v, d)
-+                    .unwrap_or((v.clamp(lo, hi) as i32 + d * step as i32).clamp(lo as i32, hi as i32) as u8),
-                 Kind::Special => return false,
-             };
-             r.set(s, v);
--- 
-2.50.1.windows.1
-
-
-From 2465121dc3a81dcd06e6bc851d94fd4f465078ea Mon Sep 17 00:00:00 2001
-From: timmchugh11 <timmchugh11@users.noreply.github.com>
-Date: Thu, 24 Dec 2026 04:32:52 +0000
-Subject: [PATCH 3/5] The RT-880's APRS rows: messages and APRS mode are there,
- the rest greyed in its own words
-
----
- crates/ferrite-app/src/lacks.rs | 16 ++++++++++++----
- 1 file changed, 12 insertions(+), 4 deletions(-)
-
-diff --git a/crates/ferrite-app/src/lacks.rs b/crates/ferrite-app/src/lacks.rs
-index 06055d62..bf6259d1 100644
---- a/crates/ferrite-app/src/lacks.rs
-+++ b/crates/ferrite-app/src/lacks.rs
-@@ -11,18 +11,26 @@ type Lacks = &'static [(&'static str, &'static [&'static [u8]])];
- const LACKS: Lacks = if MODEL.id == 0xF8 { RT880 } else { &[] };
- 
- const RT880: Lacks = &[
--    ("no GPS here", &[&[2, 5], &[6, 1], &[6, 2], &[6, 3], &[6, 4], &[6, 7], &[6, 8], &[7, 5, 4]]),
-+    (
-+        "no GPS here",
-+        &[
-+            &[2, 5], &[5, 5, 2], &[5, 5, 3], &[5, 5, 4], &[5, 5, 5], &[5, 5, 6], &[5, 5, 7], &[5, 6], &[6, 1], &[6, 2], &[6, 3], &[6, 4], &[6, 7],
-+            &[6, 8], &[7, 5, 4],
-+        ],
-+    ),
-     (
-         "not on the RT-880",
--        &[&[3, 6], &[3, 7], &[3, 8], &[4, 2], &[4, 5], &[4, 6], &[4, 8], &[5], &[6, 9], &[7, 5, 5], &[7, 5, 6], &[8, 8, 5]],
-+        &[&[3, 6], &[3, 7], &[3, 8], &[4, 2], &[4, 5], &[4, 6], &[4, 8], &[5, 7], &[5, 8], &[6, 9], &[7, 5, 5], &[7, 5, 6], &[8, 8, 5]],
-     ),
-     (
-         "not built yet",
-         &[
--            &[1, 4], &[1, 5], &[1, 6], &[3, 4], &[4, 4], &[4, 7], &[7, 4, 5], &[7, 5, 2], &[7, 5, 3], &[7, 5, 7], &[7, 5, 8],
-+            &[1, 4], &[1, 5], &[1, 6], &[3, 4], &[4, 4], &[4, 7], &[5, 1], &[5, 9], &[7, 4, 5], &[7, 5, 2], &[7, 5, 3], &[7, 5, 7], &[7, 5, 8],
-             &[7, 6], &[7, 7, 2], &[7, 7, 3], &[7, 8], &[8, 2], &[8, 3, 2], &[8, 5, 4], &[8, 8, 1], &[9, 3], &[9, 7], &[9, 9],
-         ],
-     ),
-+    ("the region's", &[&[5, 4]]),
-+    ("set on the radio", &[&[5, 5, 1]]), // it has no APRS record: in its own values
-     ("type it on home", &[&[3, 3]]),
-     ("always on", &[&[4, 3]]),
-     ("not proven here", &[&[7, 5, 9]]),
-@@ -94,7 +102,7 @@ mod tests {
-                 assert_eq!(groups::greyed(&app, p), Some(*why), "0 {p:?}");
-             }
-         }
--        assert_eq!(groups::greyed(&app, &[5, 6, 1]), Some("not on the RT-880"), "a row of a group it lacks");
-+        assert_eq!(groups::greyed(&app, &[5, 6, 1]), Some("no GPS here"), "a row of a group it lacks");
-         assert_eq!(groups::greyed(&app, &[1, 1]), None);
-         let mut walk = |from: u8, d: i32| {
-             app.settings_mut().tx_timeout = from;
--- 
-2.50.1.windows.1
-
-
-From 1d99f70dc109f988cd1a6677cc823f3c5b96eeed Mon Sep 17 00:00:00 2001
-From: timmchugh11 <timmchugh11@users.noreply.github.com>
-Date: Thu, 24 Dec 2026 04:50:38 +0000
-Subject: [PATCH 4/5] The RT-880's APRS mode is Off or On
-
----
- crates/ferrite-app/src/lacks.rs          | 6 ++++++
- crates/ferrite-app/src/screens/groups.rs | 3 ++-
- 2 files changed, 8 insertions(+), 1 deletion(-)
-
-diff --git a/crates/ferrite-app/src/lacks.rs b/crates/ferrite-app/src/lacks.rs
-index bf6259d1..27b344db 100644
---- a/crates/ferrite-app/src/lacks.rs
-+++ b/crates/ferrite-app/src/lacks.rs
-@@ -53,11 +53,17 @@ const TAKES: Takes = if MODEL.id == 0xF8 { RT880_TAKES } else { &[] };
- const RT880_TAKES: Takes = &[
-     (&[3, 1, 2], &[6, 7, 8, 10, 11, 13]),    // 5, 6.25, 8.33, 12.5, 25, 100 kHz
-     (&[3, 1, 3], &[5, 10, 20, 50, 100]),     // 0.5, 1, 2, 5, 10 ms
-+    (&[5, 3], &[0, 2]),                      // APRS mode: Off, On
-     (&[8, 1], &[1, 2, 4, 6]),                // 30, 60, 120, 180 s
-     (&[8, 5, 3], &[50, 70, 100, 150, 200]),  // ms
-     (&[8, 5, 5], &[0, 10, 30, 50, 100]),     // 0, 100, 300, 500, 1000 ms
- ];
- 
-+/// [`step`] for a choice that goes round.
-+pub(crate) fn turn(p: &[u8], v: u8, d: i32) -> Option<u8> {
-+    step(p, v, d).map(|n| if n != v { n } else { step(p, v, -8 * d.signum()).unwrap_or(v) })
-+}
-+
- /// The setting at `p`, at `v`, turned `d` steps where this radio takes only some of its values: the next it takes, from
- /// one it doesn't too (a file's), stopping at the ends. None where it takes them all.
- pub(crate) fn step(p: &[u8], v: u8, d: i32) -> Option<u8> {
-diff --git a/crates/ferrite-app/src/screens/groups.rs b/crates/ferrite-app/src/screens/groups.rs
-index 139f57d6..2a2099f9 100644
---- a/crates/ferrite-app/src/screens/groups.rs
-+++ b/crates/ferrite-app/src/screens/groups.rs
-@@ -1396,7 +1396,8 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
-             s.scope_dwell = crate::lacks::step(p, v as u8, d).unwrap_or((v + d * step).clamp(1, 100) as u8);
-         }
-         [5, 3] => {
--            let v = cycle(app.set.aprs_select(), d, crate::settings::APRS_MODES.len());
-+            let at = app.set.aprs_select();
-+            let v = crate::lacks::turn(p, at, d).unwrap_or_else(|| cycle(at, d, crate::settings::APRS_MODES.len()));
-             app.set_aprs_select(v); // APRS-29.2
-         }
-         [5, 8] => {
--- 
-2.50.1.windows.1
-
-
-From 66e0b59002485e21d24ad2b74093f532c748fcc0 Mon Sep 17 00:00:00 2001
-From: timmchugh11 <timmchugh11@users.noreply.github.com>
-Date: Thu, 24 Dec 2026 19:15:00 +0000
-Subject: [PATCH 5/5] The RT-880 has the stations heard
-
----
- crates/ferrite-app/src/lacks.rs | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
-
-diff --git a/crates/ferrite-app/src/lacks.rs b/crates/ferrite-app/src/lacks.rs
-index 27b344db..e1606e19 100644
---- a/crates/ferrite-app/src/lacks.rs
-+++ b/crates/ferrite-app/src/lacks.rs
-@@ -25,7 +25,7 @@ const RT880: Lacks = &[
-     (
-         "not built yet",
-         &[
--            &[1, 4], &[1, 5], &[1, 6], &[3, 4], &[4, 4], &[4, 7], &[5, 1], &[5, 9], &[7, 4, 5], &[7, 5, 2], &[7, 5, 3], &[7, 5, 7], &[7, 5, 8],
-+            &[1, 4], &[1, 5], &[1, 6], &[3, 4], &[4, 4], &[4, 7], &[5, 9], &[7, 4, 5], &[7, 5, 2], &[7, 5, 3], &[7, 5, 7], &[7, 5, 8],
-             &[7, 6], &[7, 7, 2], &[7, 7, 3], &[7, 8], &[8, 2], &[8, 3, 2], &[8, 5, 4], &[8, 8, 1], &[9, 3], &[9, 7], &[9, 9],
-         ],
-     ),
 -- 
 2.50.1.windows.1
 

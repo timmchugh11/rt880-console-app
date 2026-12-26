@@ -1,6 +1,20 @@
 # Changelog
 
-## 0.3.0 (the source alone so far, 2026-12-24; the newest download is 0.2.0)
+## 0.4.0 (beta, 2026-12-26)
+
+For firmware v0.96; with an older one what it lacks isn't shown.
+
+- **Installs firmware v0.96.** It keeps most of its screens' code on the radio's flash memory, in the same file: they go in after the fonts, checked by the radio. **Older versions of this app refuse that file,** before they change anything. An install that stopped before the fonts or screens is finished with **Write what is missing**. If the radio already has other data in their place, the page says so, and replaces it only once a copy is saved and you press the button.
+- **APRS:** settings, contacts, quick messages, and waypoints for a radio with a GPS receiver. No map: this app has no map server.
+- **Decoders:** the pages the radio read, and names for capcodes.
+- **Satellites:** what the radio holds, and writing yours to it. The app asks no server, so it has no list: you paste a satellite's orbit elements (a TLE), and fresh ones when they get old. Where the computer is, for the passes, is asked only when you press the button.
+- Channel positions, hidden channels, a channel's own step and APRS mark, and the 16 range presets are read and written, and are in a full backup.
+- Messages, stations and events are shown as they happen, not asked for every few seconds.
+- The core is built from a newer Ferrite (its main branch after 0.9.18). To build it, make `../ferrite` again: `node tools/setup-ferrite.mjs`.
+
+Tried on one radio: it installed the firmware, screens and all, and its pages read the radio. Everything it writes was tried only with the simulated radio and the firmware's simulator.
+
+## 0.3.0 (the source alone, 2026-12-24)
 
 - **The APRS stations heard**, with firmware v0.88: the Heard stations page, read again when a station is new or heard again. No map and no distances: the radio has no position.
 - Radio Settings no longer greys the firmware's list of them (MENU 0 5 1).

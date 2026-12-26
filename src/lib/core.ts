@@ -613,6 +613,8 @@ export const settingsHome = (record: Uint8Array): number | null => wasm.settings
 export const settingsUnits = (record: Uint8Array): number => wasm.settings_units(record);
 /** CHAN-17 (decision 347): `record` with its home channel set (1-1000, or null for none). */
 export const settingsWithHome = (record: Uint8Array, home: number | null): Uint8Array => wasm.settings_with_home(record, home ?? undefined);
+/** Whether the RT-880 whose settings are shown has a GPS receiver (radio.svelte.ts). Nothing in another radio's core. */
+export const rt880Gps = (there: boolean): void => wasm.rt880_gps(there);
 export const settingsView = (record: Uint8Array, extras: Extras): SettingsView => JSON.parse(wasm.settings_view(record, js(extras)));
 /** The record and values with one setting changed, or throws the radio's reason. */
 export const settingsSet = (record: Uint8Array, extras: Extras, id: string, value: string): Edited =>
@@ -680,10 +682,12 @@ export type FirmwareUpdate = rt950.FirmwareUpdate;
 export const Rt880Update = rt950.Rt880Update;
 export type Rt880Update = rt950.Rt880Update;
 /** A picked slot image: what it is, and why it can't be sent (`problems`; empty: it can). */
-export type Rt880Check = { file_len: number; blocks: number; ours: boolean; version: string | null; crc32: string; slot_crc32: number; sealed: boolean; fonts: "built-in" | "file" | "missing"; fonts_for: string | null; sp: string; reset: string; problems: string[] };
+export type Rt880Check = { file_len: number; blocks: number; ours: boolean; version: string | null; crc32: string; slot_crc32: number; sealed: boolean; fonts: "built-in" | "file" | "missing"; fonts_for: string | null; pages_for: string | null; pages_more: number[]; sp: string; reset: string; problems: string[] };
 export const rt880Check = (bin: Uint8Array): Rt880Check => JSON.parse(rt950.rt880_check(bin));
 export type Rt880Timing = { ack: number; nak: number; connects: number; connect_gap_ms: number; erase_ms: number; block_ms: number; block_tries: number };
-export const Rt880Fonts = rt950.Rt880Fonts;
+/** The fonts or the pages of a picked file, as the writes that put them on the radio (rt880fonts.ts). */
+export const Rt880Part = rt950.Rt880Part;
+export type Rt880Part = rt950.Rt880Part;
 export const rt880Timing = (): Rt880Timing => JSON.parse(rt950.Rt880Update.timing());
 export const BootReader = rt950.BootReader;
 export type BootReader = rt950.BootReader;
