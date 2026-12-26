@@ -35,6 +35,19 @@ async function another() {
   demoRadio.model = RT880;
   link = new Link(await DemoTransport.open());
   await link.open();
+  // its contacts: the demo radio keeps none (it answers busy), so they are kept here, in callsign order
+  const book = new Map<string, Uint8Array>();
+  const { readMany } = link;
+  link.readMany = async (what, from, to, ...a) =>
+    what === 6 ? new Map([...book].sort((x, y) => (x[0] < y[0] ? -1 : 1)).map(([, r], i) => [i, r] as const).filter(([i]) => i >= from && i < to)) : readMany.call(link, what, from, to, ...a);
+  link.writeContacts = async (recs) => {
+    for (const r of recs) {
+      const call = Buffer.from(r.slice(0, 10)).toString("latin1");
+      if (r[22] & 1) book.delete(call);
+      else book.set(call, r);
+    }
+  };
+  contacts.forget();
   const hello = await link.hello();
   Object.assign(radio, { phase: "connected", kind: "demo", label: "Test radio", model: modelById(RT880), hello: { ...hello, firmware: "rt880-ui v0.90.0" }, info: await link.info(), link });
   aprsSettings.forget();
@@ -113,6 +126,7 @@ test("a full backup of a v0.90 and back into another: a channel's step and APRS 
   assert.deepEqual(o.failed, []);
   for (const p of [channels, settings, aprsSettings, lists.quick, lists.pager]) await written(p);
   await contacts.writePending();
+  assert.deepEqual([contacts.error, contacts.pending, contacts.list], ["", null, [{ call: "Q1TST", name: "One" }, { call: "Q2TST", name: "Two" }]]);
   assert.deepEqual(await all(), was);
   assert.equal(lists.pager.nameOf(1_234_567), "Fire hall 3");
 });

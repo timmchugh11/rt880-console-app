@@ -68,8 +68,8 @@
   const rm08 = $derived(RM08_BUILD && radio.model?.slug === "rm08");
   // The RT-880 drawn when it is the radio: connected, else the one last used, and before any is picked.
   const rt880 = $derived(!OTHER_RADIOS || (radio.shownModel?.slug ?? (radioPick.kept || "rt880")) === "rt880");
-  // The RM-08's Ferrite sends no readback: over its USB cable the screen is the pixel mirror (LINK-80).
-  const mirrorLink = $derived(connected && rm08 ? radio.usbLink() : null);
+  // The RM-08's Ferrite sends no readback: the screen is the pixel mirror, over USB (LINK-80) or Bluetooth (LINK-80.1).
+  const mirrorLink = $derived(connected && rm08 ? radio.mirrorLink() : null);
   const asleep = $derived(connected && Number(radio.ui?.state?.dark) === 1);
   // LINK-13.4, decision 290: what Listen hears: a slot, the broadcast ("Broadcast · 101.1 · ROCK 101"), or HF mode.
   const hearing = $derived.by(() => {

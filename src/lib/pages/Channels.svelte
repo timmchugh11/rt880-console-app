@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from "../modal";
   import WritesNote from "../components/WritesNote.svelte";
   // Channels & Zones (NeonPlug's editor, in Ferrite's look): the radio's channels and zones read into a table (by
   // itself when the page opens on a connected radio), the core columns edited in place and every field in the side
@@ -20,10 +21,13 @@
   import LibraryDialog from "../components/library/LibraryDialog.svelte";
   import { library } from "../library.svelte";
   import { channels } from "../channels.svelte";
+  import { backedUp } from "../lastbackup.svelte";
   import { backUp, backUpAll, OPEN_ACCEPT, openFile, picked, saveCodeplug } from "../codeplug.svelte";
   import { settings } from "../settings.svelte";
   import { aprsSettings } from "../aprsSettings.svelte";
   import { contacts } from "../contacts.svelte";
+  import { lists } from "../lists.svelte";
+  import { satellites } from "../satellites.svelte";
   import { radio } from "../radio.svelte";
   import { DEV_TOOLS } from "../devtools";
   import { channelChoices, loadCore, type Channel, type Choices } from "../core";
@@ -154,6 +158,10 @@
 
   // Opening the page reads the radio when the table is empty (as Radio Settings does), once the last visit's
   // unwritten changes have been looked for.
+  // console#254: the table behind the radio (changed there since the read, or another radio) is said before a write.
+  $effect(() => {
+    if (connected) return channels.watch();
+  });
   let autoRead = false;
   $effect(() => {
     if (connected && channels.ready && !channels.base && !t.channels.length && !t.zones.length && !busy && !radio.busy && !autoRead) {
@@ -228,7 +236,7 @@
     }
   }
 
-  const anything = $derived(!!(t.channels.length || t.zones.length || channels.presets.length || settings.record || aprsSettings.record || contacts.loaded || contacts.pending));
+  const anything = $derived(!!(t.channels.length || t.zones.length || channels.presets.length || settings.record || aprsSettings.record || contacts.loaded || contacts.pending || lists.pager.any || satellites.any));
 
   function choose(f: () => void) {
     menuOpen = false;
@@ -380,6 +388,19 @@
     for (const c of shown) on ? selected.add(c.number) : selected.delete(c.number);
   }
 
+  /** console#261: ticked rows the filter hides are named before they go; one picked by itself just goes. */
+  function askRemove(nums: number[]) {
+    const seen = new Set(shown.map((c) => c.number));
+    const hidden = nums.filter((n) => !seen.has(n)).length;
+    if (!hidden) return remove(nums);
+    ask = {
+      text: `Delete ${plural(nums.length, "channel")}? ${hidden === nums.length ? (hidden === 1 ? "It is" : "All are") : hidden === 1 ? "1 is" : `${hidden} are`} hidden by the filter.`,
+      sub: "Undo brings them back.",
+      yes: "Delete",
+      run: () => remove(nums),
+    };
+  }
+
   function remove(nums: number[]) {
     const n = channels.deleteChannels(nums);
     for (const x of nums) selected.delete(x);
@@ -460,7 +481,7 @@
     } else if ((e.key === "Delete" || e.key === "Backspace") && !e.ctrlKey && !e.metaKey && !e.altKey && tab === "channels" && !typing && !dialogUp && selected.size && !busy) {
       // Delete or Backspace deletes the ticked channels (undoable from the notice or Ctrl/Cmd+Z, as the bar's Delete)
       e.preventDefault();
-      remove([...selected]);
+      askRemove([...selected]);
     }
   }
 </script>
@@ -485,7 +506,7 @@
         class:primary={pending > 0}
         disabled={!connected || busy || !pending || !!radio.writeRefusal}
         onclick={write}
-        title={radio.writeRefusal ?? (connected ? "Backs the radio up to a file, shows what changes, then writes on your OK" : "Connect a radio to write")}
+        title={radio.writeRefusal ?? (connected ? "Reads the radio first (the copy is kept until Console closes), shows what changes, then writes on your OK" : "Connect a radio to write")}
       >
         Write to radio{#if pending}&nbsp;({plural(pending, "change")}){/if}
       </button>
@@ -497,7 +518,7 @@
               <b>Open…</b><span>A codeplug (.ferrite) or an older backup (.json); Write then puts it on the radio</span>
             </button>
             <button role="menuitem" disabled={busy || !anything} onclick={() => choose(() => void saving(saveCodeplug))}>
-              <b>Save as…</b><span>One codeplug (.ferrite): the table with its unwritten changes, and the settings, APRS settings and contacts read or opened</span>
+              <b>Save as…</b><span>One codeplug (.ferrite): the table with its unwritten changes, and the settings, lists and satellites read or opened</span>
             </button>
             <hr />
             <button role="menuitem" disabled={busy} onclick={() => choose(() => chirpInput.click())}>
@@ -514,7 +535,7 @@
               <b>Back up radio…</b><span>A fresh read of the radio's channels to a .ferrite; the table is left alone</span>
             </button>
             <button role="menuitem" disabled={!connected || busy} onclick={() => choose(() => void saving(backUpAll))}>
-              <b>Back up everything…</b><span>A fresh read of channels, settings, APRS settings and lists to one .ferrite</span>
+              <b>Back up everything…</b><span>A fresh read of everything the radio holds to one .ferrite{#if backedUp.text}. Last: {backedUp.text}{/if}</span>
             </button>
             <button role="menuitem" disabled={busy || !pending} onclick={discard}>
               <b>Discard unwritten changes</b><span>The table back as it was read</span>
@@ -545,6 +566,16 @@
   <input bind:this={chirpInput} type="file" accept=".csv,text/csv,.json,application/json" hidden onchange={(e) => pick(e, (s, n) => channels.importChirp(s, n))} />
   <input bind:this={fileInput} type="file" accept={OPEN_ACCEPT} hidden onchange={open} />
 
+  {#if channels.stale}
+    <div class="restored" aria-live="polite" data-k="stale">
+      <span
+        >{channels.stale === "other"
+          ? `This table was read from ${channels.fromName}, not the radio connected now.`
+          : `Changed on the radio since this read${pending ? ": Write keeps both, or read again" : ": read again"}.`}</span
+      >
+      <button class="btn" disabled={busy} onclick={read}>Read again</button>
+    </div>
+  {/if}
   {#if channels.restored}
     <div class="restored" aria-live="polite">
       <span>Restored {plural(channels.restored, "unwritten change")} from your last visit.</span>
@@ -665,7 +696,7 @@
             >
             <span class="spacer"></span>
             <button class="btn quiet" onclick={() => selected.clear()}>Clear</button>
-            <button class="btn danger" onclick={() => remove([...selected])}>Delete {selected.size}</button>
+            <button class="btn danger" onclick={() => askRemove([...selected])}>Delete {selected.size}</button>
           </div>
         {/if}
         <div class="work" class:with-panel={!!active}>
@@ -805,7 +836,7 @@
       onclick={() => {
         const nums = group; // read first: `group` follows rowMenu, gone once closed
         rowMenu = null;
-        remove(nums);
+        nums.length > 1 ? askRemove(nums) : remove(nums);
       }}><b>Delete{group.length > 1 ? ` ${group.length} selected` : ""}</b><span>Undo from the notice, or Ctrl+Z</span></button
     >
   </div>
@@ -814,7 +845,7 @@
 {#if moveAsk}
   {@const m = moveAsk}
   <div class="overlay" role="presentation">
-    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="move-title">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="move-title" use:modal={() => (moveAsk = null)}>
     <form
       class="moveform"
       onsubmit={(e) => {
@@ -845,7 +876,7 @@
 
 {#if ask}
   <div class="overlay" role="presentation">
-    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="ask-title">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="ask-title" use:modal={() => (ask = null)}>
       <h2 id="ask-title">{ask.text}</h2>
       <p class="sub">{ask.sub ?? "They aren't on the radio yet. Write them first, or save the table to a file, to keep them."}</p>
       <div class="actions">

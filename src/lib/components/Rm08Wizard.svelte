@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from "../modal";
   // The RM-08's install, update and way back as one wizard (rm08wizard.svelte.ts, its steps rm08steps.ts), in the
   // RT-950 Pro's wizard's look (InstallWizard.svelte): one step on screen with Next and Back, what to do now, and its
   // progress. The jobs and every gate are rm08install.svelte.ts's (BACKUP-16, UPD-34): nothing writes until the backup
@@ -43,7 +44,7 @@
   $effect(() => {
     if (kind === "update" && fw === "ferrite" && !R.running) void radio.power().then((p) => (mv = p && p.mv > 0 ? p.mv : null));
   });
-  const minMv = $derived(radio.shownModel?.supply.kind === "fixed" ? radio.shownModel.supply.amber_mv : 11500);
+  const minMv = $derived(radio.shownModel?.supply.kind === "fixed" ? radio.shownModel.supply.amber_mv : 11700);
   const volts = $derived(supplyCheck(fw === "ferrite" ? mv : null, "updating", minMv));
   const updatePower = $derived(volts.level === "ok" || (volts.level === "unknown" && supply));
 
@@ -145,7 +146,7 @@
 {/snippet}
 
 <div class="overlay">
-  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="rm08-wiz-title" data-k="rm08-wizard" data-kind={kind} data-step={at}>
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="rm08-wiz-title" use:modal data-k="rm08-wizard" data-kind={kind} data-step={at}>
     <div class="top">
       <h2 id="rm08-wiz-title">{TITLES[kind]}</h2>
       {#if !busy}<button class="btn quiet x" aria-label="Close the wizard" onclick={close}>✕</button>{/if}
@@ -258,6 +259,7 @@
           <p class="big">Done</p>
           <p>Ferrite runs with its SPI parts; Console connects to it.</p>
         </div>
+        {#if R.ssb}<p class={R.ssb.ok ? "good" : "warn"} data-k="rm08-ssb">{R.ssb.line}</p>{/if}
         <ul class="notes">
           <li>Keep your backup file safe: it's the way back (Firmware › Back to stock).</li>
           <li>The user guide covers every screen and key: <a href="https://manual.ferritefw.dev" target="_blank" rel="noopener">manual.ferritefw.dev ↗</a></li>
@@ -284,9 +286,10 @@
               <input type="file" accept=".binX,.binx,.zip" hidden aria-label="Radtel's stock firmware for the RM-08" onchange={(e) => picked("stock", e)} />
               <span class="what">Radtel's stock firmware (.binX, or its zip)</span>
               <span class="for">The RM-08 firmware from Radtel's website: the radio runs it again. Console doesn't include it.</span>
-              <span>{R.stock ? R.stock.name : "Click to choose"}</span>
+              <span data-k="rm08-stock-want">{R.stock ? R.stock.name : R.backup?.stock ? `Choose ${R.backup.stock}: the version your backup is from` : "Click to choose"}</span>
             </label>
           </div>
+          {#if R.backup?.stock && !R.stockBinx}<p class="sub" data-k="rm08-stock-version">Your radio was on stock <strong>{R.backup.stock}</strong>. Only that version's file fits this backup.</p>{/if}
           {#if R.stockNotes.length}<ul class="notes" data-k="rm08-stock-notes">{#each R.stockNotes as n, i (i)}<li>{n}</li>{/each}</ul>{/if}
           {#if R.stockError}<p class="bad" data-k="rm08-stock-error">{R.stockError}</p>{/if}
           {#if R.error && R.errorAt === "restore" && !R.backup}<p class="bad">{R.error}</p>{/if}

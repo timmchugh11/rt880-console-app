@@ -107,19 +107,19 @@ export type Protocol = {
   msg: Record<"HELLO" | "INFO" | "AUTH" | "READ" | "WRITE" | "DELETE" | "BEGIN" | "END" | "SLOT" | "BAUD" | "REBOOT" | "KEY" | "CMD" | "MORE" | "UI" | "READ_MANY" | "WRITE_MANY" | "USED" | "LOG_READ" | "SUBSCRIBE" | "EVENT" | "HEARD" | "MSGS" | "MSG_SEND" | "MSG_STOP" | "MSG_DELETE" | "MSG_READ" | "AUDIO" | "AUDIO_DATA" | "DATA_READ" | "DATA_WRITE" | "CLOCK" | "STATE" | "TUNE" | "BEACON" | "SSB_WRITE", number>;
   /** LINK-59: `DATA_READ`'s ops and its most bytes, and the erase unit. */
   data: { READ: number; CRC: number; READ_MAX: number; SECTOR: number };
-  what: Record<"SETTINGS" | "CHANNEL" | "ZONE" | "PRESET" | "APRS" | "POSITION" | "QUICK" | "WAYPOINT" | "DTMF" | "PRESET_SKIPS" | "SAT" | "SAT_INFO" | "RADIO" | "ACARS_OWN" | "PAGER_NAME", number>;
+  what: Record<"SETTINGS" | "CHANNEL" | "ZONE" | "PRESET" | "APRS" | "POSITION" | "QUICK" | "WAYPOINT" | "DTMF" | "PRESET_SKIPS" | "SAT" | "SAT_INFO" | "RADIO" | "ACARS_OWN" | "PAGER_NAME" | "LIST_HASH", number>;
   /** The link protocol this Console speaks (decision 385: 1 until Ferrite 0.9; a radio on another is only updated). */
   protocol: number;
   /** LINK-35.2: HELLO's capability bits (only what differs by build or session). */
   caps: Record<"LZ" | "AUDIO" | "LINE_CMDS", number>;
   /** What the radio holds (layout 3, decision 333): 4,000 channels, 512 zones, 256 channels a zone, 1,016 contacts,
    *  2,032 waypoints. */
-  limits: { channels: number; zones: number; zoneCap: number; contacts: number; waypoints: number; sats: number };
+  limits: { channels: number; zones: number; zoneCap: number; contacts: number; waypoints: number; sats: number; listSectors: number };
   /** LINK-55: the index a new waypoint is written at (it becomes the newest). */
   waypointAdd: number;
   /** LINK-63: WRITE_MANY of `what::SAT` with length 0 at this index clears every satellite. */
   satAll: number;
-  event: Record<"SUB_HEARD" | "SUB_MSGS" | "SUB_UI" | "SUB_LOG" | "SUB_STATE" | "STATE" | "LOG" | "HEARD" | "MSG" | "MSG_STATE" | "UI" | "QUIET_MS" | "DICT", number>;
+  event: Record<"SUB_HEARD" | "SUB_MSGS" | "SUB_UI" | "SUB_LOG" | "SUB_STATE" | "SUB_LISTS" | "LISTS" | "STATE" | "LOG" | "HEARD" | "MSG" | "MSG_STATE" | "UI" | "QUIET_MS" | "DICT", number>;
   knobMax: number;
   keys: string[];
   /** The RM-08's own keys (front panel MENU, EXIT, the knob's push, BAND, "—"; the mic's APRS): codes 27-32. */
@@ -208,6 +208,13 @@ export async function useCoreFor(id: number): Promise<void> {
   wasm = m;
   P = JSON.parse(wasm.protocol());
 }
+
+/** The viewer of the RM-08's screen over Bluetooth (LINK-80.1), from its core; null while another core is in use. */
+export type ScreenView = { feed(b: Uint8Array): void; resync(): void; unfit(): boolean; take_dirty(): Int32Array; pixels(): Uint16Array; syncs(): number; free(): void };
+export const newScreenView = (): ScreenView | null => {
+  const make = (wasm as unknown as { ScreenView?: new () => ScreenView }).ScreenView;
+  return make ? new make() : null;
+};
 
 export const Session = rt950.Session;
 export type Session = rt950.Session;
@@ -353,8 +360,11 @@ export const positionFromRecord = (rec: Uint8Array): [number, number] | null => 
   return p ? JSON.parse(p) : null;
 };
 export const writePlan = (base: ChannelSet, want: ChannelSet): Plan => JSON.parse(wasm.write_plan(js(base), js(want)));
-export const backupFile = (set: ChannelSet, saved: string, radio: Record<string, string>) => wasm.backup_file(js(set), saved, js(radio));
-export const restoreFile = (text: string): { set: ChannelSet; saved: string; radio: Record<string, string> } =>
+/** The channels part; `home` the home channel with it (CHAN-17: null none, undefined not known, and left out). */
+export const backupFile = (set: ChannelSet, saved: string, radio: Record<string, string>, home?: number | null) =>
+  wasm.backup_file(js(set), saved, js(radio), home === undefined ? "" : js(home));
+/** `home` is there only when the file says it (a file from before console#257 doesn't). */
+export const restoreFile = (text: string): { set: ChannelSet; saved: string; radio: Record<string, string>; home?: number | null } =>
   JSON.parse(wasm.restore_file(text));
 /** A CHIRP CSV file, the channels written, and what didn't go in (issue #85): left out by number, priority lost. */
 export type ChirpExport = { text: string; channels: number; left_out: number[]; lost_priority: number[]; notes: string[] };
@@ -482,14 +492,17 @@ export type SatCustom = { tle: string; short: string; tps: SatCustomTp[] };
 /** SAT-26: a custom satellite as a row with its record; throws what to fix (the TLE's checksums, the bands). */
 export const satCustom = (c: SatCustom): SatRow => JSON.parse(wasm.sat_custom(js(c)));
 /** SAT-21: the radio's records again from the file (by NORAD number, in the radio's order). */
-export const satsRefresh = (file: string, held: Uint8Array[]): Uint8Array[] => {
+export const satsRefresh = (file: string, held: Uint8Array[]): Uint8Array[] => satsAgain((h) => wasm.sats_refresh(file, h), held);
+/** SAT-21 (console#259): the update a connect does by itself: one record for one, what may be the owner's own kept. */
+export const satsRefreshHeld = (file: string, held: Uint8Array[]): Uint8Array[] => satsAgain((h) => wasm.sats_refresh_held(file, h), held);
+const satsAgain = (run: (held: Uint8Array) => Uint8Array, held: Uint8Array[]): Uint8Array[] => {
   const flat = new Uint8Array(held.reduce((n, r) => n + r.length, 0));
   let o = 0;
   for (const r of held) {
     flat.set(r, o);
     o += r.length;
   }
-  const out = wasm.sats_refresh(file, flat);
+  const out = run(flat);
   const recs: Uint8Array[] = [];
   for (let i = 0; i + 152 <= out.length; i += 152) recs.push(out.slice(i, i + 152));
   return recs;
@@ -730,8 +743,14 @@ export const recoverBackup = (b: Uint8Array, saved: string, radio: Record<string
 /** The Rust reader speaks fdumpz (BACKUP-9.6); hwtest's reader doesn't. */
 export const readerHasFdumpz = (btf: Uint8Array): boolean => wasm.reader_has_fdumpz(btf);
 export const imageCheck = (kind: "reader" | "restorer" | "stock", btf: Uint8Array): ImageCheck => JSON.parse(wasm.image_check(kind, btf));
+/** BACKUP-17: the stock version a stock file, an RM-08 backup's MCU dump or an SSB patch address belongs to. */
+export type StockFile = { version: string | null; ssb: number };
+export const stockFile = (file: Uint8Array): StockFile => JSON.parse(wasm.stock_file(file));
+export const stockVersionIn = (mcu: Uint8Array): string | null => wasm.stock_version_in(mcu) ?? null;
+export const stockVersionAt = (addr: number): string | null => wasm.stock_version_at(addr) ?? null;
 export const readerLine = <T>(kind: "flash" | "sys" | "flashcrc", line: string): T | null => JSON.parse(wasm.reader_line(kind, line));
-export const ssbExtract = (btf: Uint8Array): Uint8Array | undefined => wasm.ssb_extract(btf);
+/** The SSB patch in a stock `.BTF` or `.binX`, or an MCU dump. */
+export const ssbExtract = (file: Uint8Array): Uint8Array | undefined => wasm.ssb_extract(file);
 export const ssbDescribe = (patch: Uint8Array): SsbFound => JSON.parse(wasm.ssb_describe(patch));
 /** INST-10.1: what the backup's look in stock's image found ("known": taken; never the bytes). */
 export type SsbOnRadio = { found: "known" | "unknown" | "none"; addr: number; records: number; sha256: string };

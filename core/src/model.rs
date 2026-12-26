@@ -66,7 +66,7 @@ pub struct RadioModel {
     pub spi_writes: bool,
     /// The Install page's flows (the reader backup, the SSB patch, back to stock): they need the UART bootloader.
     pub install: bool,
-    /// A Bluetooth module Console pairs with (the RT-950 Pro's BT513).
+    /// The link over Bluetooth (the RT-950 Pro's BT513; the RM-08's module, ferrite LINK-36.2).
     pub bluetooth: bool,
     /// The radio's own name at the start of backup files (`rt950pro-backup-...`).
     pub backup_prefix: &'static str,
@@ -99,7 +99,7 @@ pub const MODELS: [RadioModel; 3] = [
         supply: Supply::Fixed { amber_mv: 11_700, red_mv: 10_600 },
         spi_writes: true,
         install: false,
-        bluetooth: false,
+        bluetooth: true,
         backup_prefix: "rm08",
     },
     // The RT-880. Its link takes channel, zone and settings writes, and raw flash writes in its fonts' own area alone.

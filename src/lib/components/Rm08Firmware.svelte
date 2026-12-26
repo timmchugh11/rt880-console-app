@@ -10,6 +10,7 @@
   import { supplyCheck } from "../batteryGuard";
   import { rm08install as R } from "../rm08install.svelte";
   import Rm08BootChoice from "./Rm08BootChoice.svelte";
+  import SsbCard from "./SsbCard.svelte";
   import { rm08wizard } from "../rm08wizard.svelte";
 
   void R.load();
@@ -29,7 +30,7 @@
     if (fw === "ferrite") void radio.power().then((p) => (mv = p && p.mv > 0 ? p.mv : null));
     else mv = null;
   });
-  const minMv = $derived(model?.supply.kind === "fixed" ? model.supply.amber_mv : 11500);
+  const minMv = $derived(model?.supply.kind === "fixed" ? model.supply.amber_mv : 11700);
   const supply = $derived(supplyCheck(mv, "updating", minMv));
   const noReading = $derived(
     fw === "ferrite"
@@ -139,10 +140,11 @@
         logo, fonts, dictionary, airline table). Channels and settings stay as they are. Console walks you through it.
       </p>
       <div class="row">
-        <button class="btn primary" disabled={busy || !!R.running || !viaUsb} onclick={() => rm08wizard.start("update")}>{R.step.update !== "idle" && R.step.update !== "done" ? "Continue the update…" : "Update Ferrite…"}</button>
+        <button class="btn primary" disabled={busy || !!R.running || !!radio.busy || !viaUsb} onclick={() => rm08wizard.start("update")}>{R.step.update !== "idle" && R.step.update !== "done" ? "Continue the update…" : "Update Ferrite…"}</button>
       </div>
       {#if !viaUsb}<p class="sub" data-k="rm08-not-usb">The update goes over the RM-08's USB: connect it with USB to update.</p>{/if}
     </section>
+    <SsbCard />
     <details class="card advanced" open={!!name || !!rm08panel.lines.length}>
       <summary>Advanced: update with a bare .binX</summary>
       {@render binxUpdate()}

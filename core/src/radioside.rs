@@ -246,15 +246,12 @@ impl Data for MemStore {
                     true
                 }
             }
-            // (several in one frame, the highest first: ferrite#779)
+            // ferrite#779: a frame's waypoint deletes together, the highest first (no contacts here, as `Op::Contact`)
             Op::DeleteMany { contacts: false, n, at } => {
                 let mut ws = self.waypoints.borrow_mut();
-                at[..n as usize].iter().all(|&i| {
-                    let there = (i as usize) < ws.len();
-                    if there {
-                        ws.remove(i as usize);
-                    }
-                    there
+                at[..n as usize].iter().all(|&i| (i as usize) < ws.len() && {
+                    ws.remove(i as usize);
+                    true
                 })
             }
             Op::Dtmf(i, m) => self.dtmf.borrow_mut().get_mut(i as usize).map(|x| *x = (m, if m.is_some() { x.1 } else { Buf::new() })).is_some(),

@@ -26,7 +26,7 @@ test("the radios: the RT-950 Pro, then the RM-08; the tester build's RM-08 has i
   assert.deepEqual(radioCard("rt880")?.ways, ["cable"]);
   assert.deepEqual(radioCard("rt950")?.ways, ["cable", "bluetooth"]);
   assert.equal(radioCard("rm08"), RM08_CARD);
-  assert.deepEqual(RM08_CARD.ways, ["usb", "touch"]);
+  assert.deepEqual(RM08_CARD.ways, ["usb", "bluetooth", "touch"]);
   assert.equal(RM08_CARD.soon, "");
 });
 

@@ -41,17 +41,23 @@ class Contacts {
     const p = this.pending;
     if (!p) return;
     await this.write(p.list.filter((c) => callOk(c.call)));
-    if (!this.error) this.pending = null;
+    if (!this.error) this.pending = null; // refused: they stay, to try again (console#251)
+  }
+
+  /** The radio's contacts as it holds them now (the page's list is left alone). */
+  async readRadio(): Promise<Contact[]> {
+    const link = radio.connectedLink;
+    if (!link) throw new Error("Connect to a radio first.");
+    const got = await link.readMany(6, 0, MAX);
+    return [...got.values()].map((r) => ({ call: text(r.slice(0, 10)), name: text(r.slice(10, 22)) }));
   }
 
   async read() {
-    const link = radio.connectedLink;
-    if (!link) return;
+    if (!radio.connectedLink) return;
     this.busy = "Reading contacts";
     this.error = "";
     try {
-      const got = await link.readMany(6, 0, MAX);
-      this.list = [...got.values()].map((r) => ({ call: text(r.slice(0, 10)), name: text(r.slice(10, 22)) }));
+      this.list = await this.readRadio();
       this.loaded = true;
     } catch (e) {
       this.error = `Couldn't read the contacts: ${(e as Error).message}`;
@@ -64,16 +70,26 @@ class Contacts {
   async write(save: Contact[], del: string[] = []) {
     const link = radio.connectedLink;
     if (!link) return;
-    this.busy = "Writing contacts";
     this.error = "";
+    if (!this.loaded) await this.read(); // what is there counts towards the limit
+    if (this.error) return;
+    const gone = new Set(del);
+    const after = new Set([...this.list.map((c) => c.call).filter((c) => !gone.has(c)), ...save.map((c) => c.call)]).size;
+    if (save.length && after > MAX) {
+      this.error = `The radio keeps ${MAX} contacts at most, and this would make ${after}: ${after - MAX} too many. Nothing was written.`;
+      return;
+    }
+    this.busy = "Writing contacts";
+    let refused = "";
     try {
       await link.writeContacts([...save.map((c) => record(c)), ...del.map((call) => record({ call, name: "" }, true))]);
     } catch (e) {
-      this.error = `The radio refused it: ${(e as Error).message}`;
+      refused = `The radio refused it: ${(e as Error).message}`;
     } finally {
       this.busy = "";
     }
     await this.read();
+    if (refused) this.error = refused; // the read back mustn't clear it (console#251)
   }
 
   forget() {
@@ -83,6 +99,13 @@ class Contacts {
 }
 
 export const contacts = new Contacts();
+// A page closed with a file's contacts not written asks first (console#255).
+if (typeof window !== "undefined")
+  window.addEventListener("beforeunload", (e) => {
+    if (!contacts.pending) return;
+    e.preventDefault();
+    e.returnValue = "";
+  });
 
 /** A CSV of `callsign,name` lines (a header line is skipped): the contacts in it, and the lines refused. */
 export function parseCsv(csv: string): { ok: Contact[]; bad: string[] } {

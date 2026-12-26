@@ -10,7 +10,7 @@ import type { Preset } from "../../src/lib/core.ts";
 
 const core = await import("../../src/lib/core.ts");
 await core.loadCore();
-const { modelById, P, pagerRecord } = core;
+const { modelById, P, pagerRecord, writePlan } = core;
 const { Link, RadioError, WriteError } = await import("../../src/lib/link.ts");
 const { DemoTransport } = await import("../../src/lib/transport/demo.ts");
 const { radio } = await import("../../src/lib/radio.svelte.ts");
@@ -41,6 +41,7 @@ function asRt880(link: LinkType, dtmf: boolean, v090: boolean) {
     return readRecord.call(link, what, i);
   };
   link.readMany = async (what, ...a) => {
+    if (v090 && (what === W.SAT || what === W.SAT_INFO)) return new Map(); // none on it yet
     if (!v090 && (what === W.POSITION || what === W.PRESET)) return new Map();
     if (what !== W.CHANNEL && what !== W.ZONE && !more.includes(what) && !(dtmf && what === W.DTMF)) throw new RadioError(READ_MANY, BAD_ARG);
     return readMany.call(link, what, ...a);
@@ -109,7 +110,7 @@ test("Back up everything on the RT-880: the parts it has, and the notice names t
   // from v0.90 it has the APRS record, the contacts, the quick messages, the pager names and range presets
   await connect(RT880, "0.90.0");
   assert.match(await backUpAll(), /APRS settings.*contacts.*quick messages.*pager names/);
-  assert.deepEqual(Object.keys(await savedParts()).sort(), ["aprs", "channels", "contacts", "dtmf", "pager", "presets", "quick", "settings"]);
+  assert.deepEqual(Object.keys(await savedParts()).sort(), ["aprs", "channels", "contacts", "dtmf", "pager", "presets", "quick", "satellites", "settings"]);
 });
 
 test("the RT-880's APRS pages: its settings, contacts and quick messages from v0.90, 24 contacts at the most", async () => {
@@ -123,22 +124,24 @@ test("the RT-880's APRS pages: its settings, contacts and quick messages from v0
   assert.equal(radio.maxContacts(1016), 1016);
 });
 
-test("Back up everything on a Ferrite radio: every part, and one that can't be read is an error, not left out", async () => {
+test("Back up everything on a Ferrite radio: every part, and one that can't be read is said, never left out in silence", async () => {
   await connect(RT950);
   await backUpAll();
-  assert.deepEqual(Object.keys(await savedParts()).sort(), ["aprs", "channels", "dtmf", "presets", "quick", "settings", "waypoints"]);
+  assert.deepEqual(Object.keys(await savedParts()).sort(), ["aprs", "channels", "contacts", "dtmf", "pager", "presets", "quick", "satellites", "settings", "waypoints"]);
   const { readRecord, readMany } = link!;
   link!.readRecord = async (what, i) => {
     if (what === W.APRS) throw new RadioError(READ, BAD_ARG);
     return readRecord.call(link, what, i);
   };
-  await assert.rejects(backUpAll(), /no APRS record/);
+  assert.match(await backUpAll(), /Not in it, the radio didn't give: APRS settings \(/);
+  assert.ok(!("aprs" in (await savedParts())));
   link!.readRecord = readRecord;
   link!.readMany = async (what, ...a) => {
     if (what === W.DTMF) throw new RadioError(READ_MANY, BAD_ARG);
     return readMany.call(link, what, ...a);
   };
-  await assert.rejects(backUpAll(), RadioError);
+  assert.match(await backUpAll(), /Not in it, the radio didn't give: DTMF memories \(/);
+  assert.ok(!("dtmf" in (await savedParts())));
 });
 
 test("the RT-880's lists aren't asked for: no error in place of a list it hasn't got", async () => {
@@ -224,6 +227,109 @@ function extras(): number {
   channels.setPresetSkips(channels.presets.length, [14_600_000]);
   return (channels.home = channels.baseHome === b.number ? a.number : b.number);
 }
+
+/** The radio's own menus change a channel, behind the table's back. */
+async function onRadio(number: number, name: string) {
+  const was = (await channels.readRadio()).set;
+  const plan = writePlan(was, { ...was, channels: was.channels.map((c) => (c.number === number ? { ...c, name } : c)) });
+  await Object.getPrototypeOf(link!).writeSession.call(link, new Uint8Array(plan.begin), plan.ops, () => {});
+}
+const review = () => {
+  const w = channels.write;
+  assert.equal(w?.step, "review", channels.error);
+  return w as Extract<typeof w, { step: "review" }>;
+};
+const named = async (...n: number[]) => {
+  const { channels: l } = (await channels.readRadio()).set;
+  return n.map((k) => l.find((c) => c.number === k)!.name);
+};
+
+test("a channel changed on the RT-880 since the read stays, written beside the table's edits; changed on both, Write asks", async () => {
+  for (const version of ["0.66.0", "0.96.0"]) {
+    await connect(RT880, version);
+    const [a, b] = channels.table.channels.map((c) => c.number);
+    await onRadio(a, "By the radio");
+    channels.setMany([b], { name: "By Console" });
+    await channels.startWrite();
+    assert.deepEqual([review().since.kept.map((c) => `${c.number} ${c.name}`), review().since.lost, review().since.unsure], [[`${a} By the radio`], [], false]);
+    await channels.commitWrite();
+    assert.deepEqual([done().error, done().verified], ["", true]);
+    assert.deepEqual(await named(a, b), ["By the radio", "By Console"]);
+    assert.equal(channels.pending, 0);
+
+    for (const [take, theirs, name] of [["radio", "Theirs", "Theirs"], ["mine", "Theirs again", "Mine"]] as const) {
+      await onRadio(a, theirs);
+      channels.setMany([a], { name: "Mine" });
+      await channels.startWrite();
+      assert.deepEqual(review().since.conflicts.map((c) => c.number), [a]);
+      await channels.commitWrite(); // not settled: nothing goes
+      assert.equal(channels.write?.step, "review");
+      channels.settle(take);
+      await channels.commitWrite();
+      assert.deepEqual([done().error, done().verified], ["", true]);
+      assert.deepEqual(await named(a), [name]);
+    }
+  }
+});
+
+test("the RT-880's limits with the radio's own changes kept: the merged table counts, not only this one", async () => {
+  await connect(RT880, "0.96.0");
+  zones(23);
+  await channels.startWrite();
+  await channels.commitWrite();
+  assert.deepEqual([done().error, done().verified], ["", true]);
+  const was = (await channels.readRadio()).set;
+  const [n, m] = channels.table.channels.map((c) => c.number);
+  zones(24); // here: one more, and a channel changed on the radio
+  await onRadio(n, "By the radio");
+  await channels.startWrite();
+  assert.deepEqual([problems(), review().since.kept.map((c) => c.number)], [[], [n]]);
+  channels.closeWrite();
+  zones(25);
+  channels.setMany([m], { name: "Mine" });
+  await channels.startWrite();
+  assert.deepEqual(problems(), ["this radio holds 24 zones and the table has 25: delete 1, then write again"]);
+  assert.equal(was.zones.length, 23);
+});
+
+test("the RT-880 doesn't say which one it is: another connection and other channels, and Write asks before it replaces any", async () => {
+  await connect(RT880, "0.96.0");
+  const id = radio.info!.uid;
+  const [a, b] = channels.table.channels.map((c) => c.number);
+  try {
+    radio.info = { ...radio.info!, uid: new Array(12).fill(0) };
+    await channels.read();
+    const held = $snapshot(channels.table);
+    // the same channels: nothing to ask
+    const { link: l } = radio as unknown as { link: LinkType };
+    const other = Object.create(l) as LinkType;
+    channels.setMany([b], { name: "By Console" });
+    Object.assign(radio, { link: other });
+    await channels.startWrite();
+    assert.deepEqual([review().since.unsure, review().since.lost, review().since.kept], [false, [], []]);
+    channels.closeWrite();
+    // others: it asks, naming what goes
+    await onRadio(a, "By the radio");
+    await channels.startWrite();
+    assert.deepEqual([review().since.unsure, review().since.other, review().since.lost.map((c) => `${c.number} ${c.name}`)], [true, null, [`${a} By the radio`]]);
+    await channels.commitWrite();
+    assert.equal(channels.write?.step, "review");
+    // the owner says it's the same radio: its change stays
+    channels.sameRadio();
+    assert.deepEqual([review().since.unsure, review().since.lost, review().since.kept.map((c) => c.number)], [false, [], [a]]);
+    channels.closeWrite();
+    // another connection again; this time the table goes in whole
+    Object.assign(radio, { link: Object.create(l) });
+    await channels.startWrite();
+    assert.equal(review().since.unsure, true);
+    channels.agree(true);
+    await channels.commitWrite();
+    assert.deepEqual([done().error, done().verified], ["", true]);
+    assert.deepEqual(await named(a, b), [held.channels[0].name, "By Console"]);
+  } finally {
+    radio.info = { ...radio.info!, uid: id };
+  }
+});
 
 test("a write with positions and range presets to the RT-880: the rest goes in, home channel too; they stay in Console", async () => {
   await connect(RT880);
@@ -446,7 +552,7 @@ test("Satellites on the RT-880: the page and the sync from the firmware that has
     await satellites.connected(link!);
     assert.ok(seen.clocks > 0, "the radio's clock set");
     assert.deepEqual([seen.reads > 0, seen.writes], [on, on ? 2 : 0]);
-    assert.equal(/picked satellites on the radio/.test(satellites.toast), on, satellites.toast);
+    assert.equal(/held no satellites: put your \d+ picks? on it/.test(satellites.toast), on, satellites.toast);
   }
   assert.deepEqual(satellites.held!.map((s) => s.id), satellites.toWrite.map((s) => s.id));
 });

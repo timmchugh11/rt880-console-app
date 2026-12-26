@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.1 (beta, 2026-12-26)
+
+Fixes, most of them Ferrite Console's own. For firmware v0.96, as 0.4.0; the radio's firmware doesn't change.
+
+- **Writing channels no longer undoes what changed on the radio since the read.** What changed there and not here stays, and the list of changes says so. What changed in both places is asked about: keep the radio's, or write yours. After a reconnect the app can't tell whether it is the same radio (the RT-880's firmware doesn't say which one it is), so it asks that too before it writes over anything.
+- **Back up everything** has the satellites too, and says what it couldn't read instead of stopping.
+- **Writing satellites** leaves those on the radio that this app doesn't know, until you untick them. 0.4.0 replaced the whole list.
+- **CHIRP CSV:** the Power column has watts, which CHIRP reads. They only stand for Low, Mid and High: nobody measured them on this radio.
+- **Unwritten settings** are kept when you close the app and offered again, as channels already were.
+- **Closing the app during an install** asks first.
+
+What was tried, and how: [docs/RT880.md](docs/RT880.md#firmware).
+
 ## 0.4.0 (beta, 2026-12-26)
 
 For firmware v0.96; with an older one what it lacks isn't shown.
@@ -12,7 +25,7 @@ For firmware v0.96; with an older one what it lacks isn't shown.
 - Messages, stations and events are shown as they happen, not asked for every few seconds.
 - The core is built from a newer Ferrite (its main branch after 0.9.18). To build it, make `../ferrite` again: `node tools/setup-ferrite.mjs`.
 
-Tried on one radio: it installed the firmware, screens and all, and its pages read the radio. Everything it writes was tried only with the simulated radio and the firmware's simulator.
+Tried on one radio: it installed the firmware, screens and all, and its pages read the radio. When it came out, everything it writes had been tried only with the simulated radio and the firmware's simulator; writing channels was tried on that radio later the same day.
 
 ## 0.3.0 (the source alone, 2026-12-24)
 

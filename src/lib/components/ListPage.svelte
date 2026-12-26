@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from "../modal";
   import WritesNote from "./WritesNote.svelte";
   // The page around one of the owner's lists (quick messages, waypoints, DTMF memories), as Channels & Zones' is:
   // the toolbar (Read, Write with its count, File: Open…, Save as…, Back up radio…, Discard; Undo), the status line,
@@ -8,6 +9,7 @@
   import ListWriteDialog from "./ListWriteDialog.svelte";
   import { radio } from "../radio.svelte";
   import { loadCore } from "../core";
+  import { backedUp } from "../lastbackup.svelte";
   import { backUp, backUpAll, OPEN_ACCEPT, openFile, picked, saveCodeplug } from "../codeplug.svelte";
   import type { lists } from "../lists.svelte";
 
@@ -118,7 +120,7 @@
         class:primary={pending > 0}
         disabled={!connected || busy || !pending || !store.supported || !!radio.writeRefusal}
         onclick={() => void store.startWrite()}
-        title={radio.writeRefusal ?? (connected ? "Backs the radio's list up to a file, shows what changes, then writes on your OK" : "Connect a radio to write")}
+        title={radio.writeRefusal ?? (connected ? "Reads the radio's list first (the copy is kept until Console closes), shows what changes, then writes on your OK" : "Connect a radio to write")}
       >
         Write to radio{#if pending}&nbsp;({plural(pending, "change")}){/if}
       </button>
@@ -137,7 +139,7 @@
               <b>Back up radio…</b><span>A fresh read of the radio's {store.noun} to a .ferrite; the editor is left alone</span>
             </button>
             <button role="menuitem" disabled={!connected || busy} onclick={() => void saving(backUpAll)}>
-              <b>Back up everything…</b><span>A fresh read of channels, settings, APRS settings and lists to one .ferrite</span>
+              <b>Back up everything…</b><span>A fresh read of everything the radio holds to one .ferrite{#if backedUp.text}. Last: {backedUp.text}{/if}</span>
             </button>
             <button role="menuitem" disabled={busy || !pending} onclick={discard}>
               <b>Discard unwritten changes</b><span>Back as they were read</span>
@@ -190,7 +192,7 @@
 
 {#if ask}
   <div class="overlay" role="presentation">
-    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="lask-title">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="lask-title" use:modal={() => (ask = null)}>
       <h2 id="lask-title">{ask.text}</h2>
       <p class="sub">They aren't on the radio yet. Write them first, or save them to a file, to keep them.</p>
       <div class="actions">

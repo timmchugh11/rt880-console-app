@@ -124,6 +124,23 @@
     </section>
   {/if}
 
+  {#if U.old && connected}
+    {@const n = U.old.at.length}
+    <section class="card" data-k="old-data">
+      <h2>There is already some data in their place</h2>
+      <p class="sub">
+        Where rt880-ui keeps {U.old.these.join(" and ")}, the radio already has {n === 1 ? "a block" : `${n} blocks`} of 4 KB with data in {n === 1 ? "it" : "them"}, {n === 1 ? "" : "the first "}at
+        <span class="fname">0x{Math.min(...U.old.at).toString(16)}</span>. It may be settings or records that were saved on the radio before rt880-ui was installed: installing doesn't clear them. A write that was cut short can leave some too.
+      </p>
+      <p class="sub hint">Console doesn't write over it unasked. If you replace it, it is gone from the radio, so save a copy first (Console can't put it back). rt880-ui's own channels and settings are kept somewhere else and stay, and the calibration is never touched. If you leave it, the radio still works, without what belongs there.</p>
+      <div class="row">
+        <button class="btn" data-k="old-save" disabled={U.running} onclick={() => U.saveOld()}>Save a copy…</button>
+        <button class="btn danger" data-k="old-replace" disabled={!U.copied || !U.canParts} onclick={() => U.replaceOld()}>Replace it</button>
+        {#if U.copied}<span class="sub" data-k="old-saved">{saveLine(U.copied, "Saved")}</span>{/if}
+      </div>
+    </section>
+  {/if}
+
   <section class="card" data-k="rt880-recover">
     <h2>First install and Recover</h2>
     <p class="sub">For a radio on other firmware, one that doesn't start, or one an update stopped on. It must be switched off and on first: the steps below do that. The bootloader at the start of the chip is never written, so this can be tried again.</p>

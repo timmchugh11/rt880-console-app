@@ -79,10 +79,13 @@ pub mod rt880boot;
 mod rt880menu;
 pub mod satmap;
 pub mod sats;
+#[cfg(feature = "radio-rm08")]
+pub use ferrite_ui::tee::View as ScreenView;
 pub mod session;
 pub mod settings;
 pub mod signature;
 pub mod state;
+pub mod stockver;
 pub mod timing;
 pub mod ui;
 pub mod uid;

@@ -12,7 +12,7 @@ This app was made on a private branch (`v1`) for one person's own radio. This is
 | Program | `ferrite-console-app` | `rt880-console` | the same |
 | `.ferrite` files | opened by a double click | read and saved as before, no file association | Ferrite Console owns it |
 | Browser storage | `ferrite-console-...` | `rt880-console-...` | a page on the same address keeps its own |
-| Version | Ferrite Console's 0.9.18 | its own, 0.4.0; About says what it is from | its releases aren't Ferrite's |
+| Version | Ferrite Console's 0.9.18 | its own, 0.4.1; About says what it is from | its releases aren't Ferrite's |
 
 The formats inside saved files (`ferrite-codeplug`, `ferrite-console-channels` and so on) are unchanged, so files go both ways. **Moving from the private app:** unwritten edits, the kept radio and the page's own settings stay under the old names. Write or save them there first.
 

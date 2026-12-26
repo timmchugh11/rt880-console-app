@@ -34,6 +34,8 @@ import {
   rm08ParseMcuChunk,
   rm08StockBinx,
   rm08StockNotes,
+  stockFile,
+  stockVersionIn,
   rm08SysFlash,
   sha256Hex,
   statusText,
@@ -43,6 +45,7 @@ import {
   type RestoreSummary,
 } from "./core";
 import { writeParts } from "./parts";
+import { ssbFromBackup } from "./ssbsend";
 import { devOpts } from "./devopts.svelte";
 import { Link, TimeoutError } from "./link";
 import { radio } from "./radio.svelte";
@@ -207,7 +210,7 @@ type Rm08Fbin = {
   icons: null;
 };
 
-export type Backup = { spi: Uint8Array; mcu: Uint8Array; uid: string; chip: string; name: string };
+export type Backup = { spi: Uint8Array; mcu: Uint8Array; uid: string; chip: string; name: string; /** BACKUP-17: the stock version it is from. */ stock?: string | null };
 
 /** An RM-08 backup (.fbin) opened: both dumps, each against its manifest. */
 export async function openRm08Backup(b: Uint8Array, name: string): Promise<Backup> {
@@ -222,7 +225,7 @@ export async function openRm08Backup(b: Uint8Array, name: string): Promise<Backu
   if (m.format !== "ferrite-backup") throw new Error("not a Ferrite backup (.fbin)");
   if (!mcu || m.radio !== "rm08") throw new Error("not an RM-08 whole-chip backup: it has no MCU dump (mcu.bin), which the way back needs for stock's icons");
   if (sha256Hex(spi) !== m.spi.sha256 || sha256Hex(mcu) !== m.mcu.sha256) throw new Error("its spi.bin or mcu.bin doesn't match its manifest (a damaged file)");
-  return { spi, mcu, uid: m.radio_id, chip: m.chip, name };
+  return { spi, mcu, uid: m.radio_id, chip: m.chip, name, stock: stockVersionIn(mcu) };
 }
 
 async function rm08Fbin(b: Backup, crc32: string): Promise<Uint8Array> {
@@ -374,6 +377,8 @@ class Rm08Install {
   downloaded = $state(false);
   // ---- a job ----
   running = $state<Job>("");
+  /** INST-10.3: how the install's SSB went (null: no install yet this time). */
+  ssb = $state<{ ok: boolean; line: string } | null>(null);
   step = $state<Record<Exclude<Job, "">, "idle" | "done" | "failed">>({ backup: "idle", install: "idle", update: "idle", restore: "idle" });
   message = $state("");
   done = $state(0);
@@ -566,7 +571,12 @@ class Rm08Install {
       this.stockNotes = rm08StockNotes(this.stock.bytes, this.backup.mcu);
       this.stockError = "";
     } catch (e) {
-      this.stockError = `${this.stock.name}: ${(e as Error).message}`;
+      // BACKUP-17: another version is refused (the icons come from the backup's own stock): say which one to get
+      const [want, have] = [this.backup.stock, stockFile(this.stock.bytes).version];
+      this.stockError =
+        want && have && want !== have
+          ? `${this.stock.name} is stock ${have}, but your backup is from stock ${want}. Choose Radtel's ${want} file.`
+          : `${this.stock.name}: ${(e as Error).message}`;
     }
   }
 
@@ -1127,7 +1137,7 @@ class Rm08Install {
       if (!m || parseInt(m[2]) * 1024 !== spi.length) throw new Error("The radio's flashcrc didn't answer for the whole chip: take the backup again.");
       if (m[1] !== mine) throw new Error(`The radio's CRC of its chip is ${m[1]}, the backup's ${mine}: take the backup again.`);
       const chip = `${fl.vendor} ${fl.id}, ${fl.size / 1024} KB`;
-      const b: Backup = { spi, mcu, uid, chip, name: `rm08-backup-${uid.replace(/\s+/g, "")}-${stamp()}.fbin` };
+      const b: Backup = { spi, mcu, uid, chip, name: `rm08-backup-${uid.replace(/\s+/g, "")}-${stamp()}.fbin`, stock: stockVersionIn(mcu) };
       this.backupFile = await rm08Fbin(b, mine);
       this.backup = b;
       this.check = backupCheck(spi);
@@ -1293,6 +1303,7 @@ class Rm08Install {
 
   install() {
     return this.run("install", async () => {
+      this.ssb = null;
       // A stop after Ferrite went in (the power key not pressed in time, the parts interrupted): its parts now,
       // no second flash.
       if (this.ferriteIn) {
@@ -1377,7 +1388,7 @@ class Rm08Install {
           { atStamp: "return" },
         );
         this.lines.push(`SPI parts written and read back: ${this.ffwSummary?.parts.map((p) => p.file.replace(/^spi\//, "")).join(", ")}; the layout stamped.`);
-      }
+      } else if (this.running === "install") await this.addSsb(link);
     } finally {
       link.close();
     }
@@ -1402,12 +1413,21 @@ class Rm08Install {
         30_000,
         "Ferrite stopped answering after its restart: open Finish the update.",
       );
+      if (this.running === "install") await this.addSsb(l2);
     } finally {
       l2.close();
     }
     const p2 = t2.reports();
     await p2.close().catch(() => {});
     await this.handBack(p2);
+  }
+
+  /** INST-10.3: the SSB patch from the backup's MCU dump, once Ferrite runs on its layout (it takes none before). */
+  private async addSsb(link: Link) {
+    this.message = "Adding SSB…";
+    this.ssb = await ssbFromBackup(link, this.backup?.mcu ?? null, (d, n) => ([this.done, this.total] = [d, n]));
+    this.lines.push(this.ssb.line);
+    debugLog(`rm08 install: ${this.ssb.line}`);
   }
 
   /** HELLO, asked again while Ferrite is still starting (its first start after new parts takes longer), up to 20 s. */

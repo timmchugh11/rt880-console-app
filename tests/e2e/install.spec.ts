@@ -675,6 +675,10 @@ test("install: old Ferrite data in the backup is recovered, saved as a codeplug 
   // range presets alone (it planned deleting every one, and the worker's later presets tests found none).
   expect(await page.evaluate(() => (window as any).ferrite.channels.write?.presets ?? null)).toBeNull();
   await expect(page.getByRole("dialog")).not.toContainText(/preset/i);
+  // The simulator holds channels of its own (a radio just installed has none), and this table wasn't read from it: the
+  // dialog says what goes, and asks (console#254).
+  await expect(page.getByRole("dialog").locator('[data-k="undo"]')).toContainText("This table wasn't read from this radio.");
+  await page.getByRole("checkbox", { name: "Write anyway" }).check();
   await page.getByRole("dialog").getByRole("button", { name: /^Write \d+ changes?$/ }).click();
   await expect(page.getByRole("dialog")).toContainText("Read back: the radio holds the table.", { timeout: 60_000 });
   const log = (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n");
@@ -737,6 +741,7 @@ test("back to stock: the backup into Ferrite's ranges, never calibration or the 
   await page.getByLabel("Stock firmware for Back to stock").setInputFiles({ name: "stock.BTF", mimeType: "application/octet-stream", buffer: stockBtf });
   await expect(back.locator('[data-k="restore-block"]')).toHaveCount(0);
   await expect(back.locator('[data-k="restore-id"]')).toContainText("doesn't know which radio");
+  await expect(back.locator('[data-k="restore-stock-version"]')).toContainText("doesn't say which stock version");
   await expect(back.locator('[data-k="restore-marker"]')).toContainText("BJ90 goes back"); // BACKUP-12: from the name
   // Decision 263: Console doesn't know this file's radio: refused before anything stops, until the ID is typed.
   await back.getByRole("button", { name: "Back to stock" }).click();
@@ -883,6 +888,7 @@ test("back to stock from one .fbin: the backup, the radio's ID and the menu icon
     spi: { file: "spi.bin", bytes: flash.length, sha256: sha(flash), crc32: "0" },
     marker: "55563835" + "ff".repeat(12),
     icons: { file: "icons.bin", bytes: icons.length, sha256: sha(icons) },
+    ssb: { addr: "0x0802E64C", bytes: 15832, sha256: "0" }, // BACKUP-17: where stock V0.30 keeps it
   };
   const file = Buffer.from(
     await (
@@ -899,7 +905,11 @@ test("back to stock from one .fbin: the backup, the radio's ID and the menu icon
   await serveRelease(page);
   await open(page, false, "restore");
   const back = card(page, "Back to stock");
+  await expect(back.locator('[data-k="restore-stock-version"]')).toHaveCount(0);
   await page.getByLabel("Backup file").setInputFiles({ name: "rt950pro-backup-X-20261116.fbin", mimeType: "application/zip", buffer: file });
+  // BACKUP-17: the stock version the backup is from, named before the stock file is picked, and another one flagged
+  await expect(back.locator('[data-k="restore-stock-version"]')).toContainText("on stock V0.30");
+  await expect(back).toContainText("Choose V0.30, from the radio maker's website");
   await page.getByLabel("Stock firmware for Back to stock").setInputFiles({ name: "stock.BTF", mimeType: "application/octet-stream", buffer: stockBtf });
   await expect(back.locator('[data-k="restore-icons"]')).toHaveText("Kept with this backup: they go back too.");
   await expect(back.locator('[data-k="restore-marker"]')).toContainText("UV85 goes back");

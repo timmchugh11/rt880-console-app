@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from "../modal";
   import { videos } from "../videos.svelte";
   // While the update runs (about two minutes), a feature video from ferritefw.dev, muted: the one the website's video
   // list names for updates (videos.svelte.ts), so each release can change it. Offline or none: nothing shows.
@@ -27,7 +28,7 @@
   const busy = $derived(firmware.running || radio.phase === "updating");
 
   // UPD-29 (decision 477): the battery, read when the wizard opens and again on asking; below 50% a warning to
-  // accept, below 30% refused. A fixed supply (the RM-08): its volts, refused below 11.5 V.
+  // accept, below 30% refused. A fixed supply (the RM-08): its volts, refused below 11.7 V.
   let power = $state<{ pct: number; mv: number } | null>(null);
   let reading = $state(false);
   let goOn = $state(false);
@@ -68,7 +69,7 @@
 <svelte:window onkeydown={keydown} />
 
 <div class="overlay">
-  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="upd-title">
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="upd-title" use:modal>
     <h2 id="upd-title">Update Ferrite</h2>
     <ol class="steps" aria-label="Steps">
       {#each ["Check", "Update", "Done"] as name, i (name)}

@@ -117,14 +117,14 @@ pub fn protocol() -> String {
                   "READ_MAX": ferrite_console_core::link::data::READ_MAX, "SECTOR": ferrite_console_core::link::data::SECTOR },
         "what": { "SETTINGS": what::SETTINGS, "CHANNEL": what::CHANNEL, "ZONE": what::ZONE, "PRESET": what::PRESET, "APRS": what::APRS, "POSITION": what::POSITION,
                   "QUICK": what::QUICK, "WAYPOINT": what::WAYPOINT, "DTMF": what::DTMF, "PRESET_SKIPS": what::PRESET_SKIPS,
-                  "SAT": what::SAT, "SAT_INFO": what::SAT_INFO, "RADIO": what::RADIO, "ACARS_OWN": what::ACARS_OWN, "PAGER_NAME": what::PAGER_NAME },
+                  "SAT": what::SAT, "SAT_INFO": what::SAT_INFO, "RADIO": what::RADIO, "ACARS_OWN": what::ACARS_OWN, "PAGER_NAME": what::PAGER_NAME, "LIST_HASH": what::LIST_HASH },
         "limits": { "channels": channels::MAX_CHANNELS, "zones": ferrite_console_core::radioside::MAX_ZONES, "zoneCap": channels::ZONE_CAP,
-                    "contacts": lists::CONTACT_MAX, "waypoints": lists::WAYPOINT_MAX, "sats": sats::MAX },
+                    "contacts": lists::CONTACT_MAX, "waypoints": lists::WAYPOINT_MAX, "sats": sats::MAX, "listSectors": what::LIST_SECTORS },
         "protocol": ferrite_console_core::link::PROTOCOL,
         "caps": { "LZ": ferrite_console_core::link::caps::LZ, "AUDIO": ferrite_console_core::link::caps::AUDIO, "LINE_CMDS": ferrite_console_core::link::caps::LINE_CMDS },
         "waypointAdd": lists::WAYPOINT_ADD,
         "satAll": ferrite_console_core::link::ADD,
-        "event": { "SUB_HEARD": event::SUB_HEARD, "SUB_MSGS": event::SUB_MSGS, "SUB_UI": event::SUB_UI, "SUB_LOG": event::SUB_LOG, "SUB_STATE": event::SUB_STATE, "STATE": event::STATE, "LOG": event::LOG, "HEARD": event::HEARD,
+        "event": { "SUB_HEARD": event::SUB_HEARD, "SUB_MSGS": event::SUB_MSGS, "SUB_UI": event::SUB_UI, "SUB_LOG": event::SUB_LOG, "SUB_STATE": event::SUB_STATE, "SUB_LISTS": event::SUB_LISTS, "LISTS": event::LISTS, "STATE": event::STATE, "LOG": event::LOG, "HEARD": event::HEARD,
                    "MSG": event::MSG, "MSG_STATE": event::MSG_STATE, "UI": event::UI, "QUIET_MS": event::QUIET_MS, "DICT": liveview::DICT },
         "knobMax": key::KNOB_MAX,
         "keys": keys::NAMES,
@@ -482,19 +482,25 @@ pub fn write_plan(base: &str, want: &str) -> Result<String, JsError> {
     Ok(json(&plan::plan(&b, &w)))
 }
 
-/// The set as a backup file's text. `radio` is JSON `{firmware, callsign, uid, ...}`.
+/// The set as a backup file's text. `radio` is JSON `{firmware, callsign, uid, ...}`; `home` the home channel (CHAN-17)
+/// as JSON: a number, `null` for none, or "" when it isn't known.
 #[wasm_bindgen]
-pub fn backup_file(set: &str, saved: &str, radio: &str) -> Result<String, JsError> {
+pub fn backup_file(set: &str, saved: &str, radio: &str, home: &str) -> Result<String, JsError> {
     let s: plan::Set = from_json(set, "set")?;
     let r = from_json(radio, "radio")?;
-    plan::backup(&s, saved, r).map_err(|p| JsError::new(&format!("{} {}: {}", p.what, p.number, p.error)))
+    let home = if home.is_empty() { None } else { Some(from_json::<Option<u16>>(home, "home")?) };
+    plan::backup_with_home(&s, saved, r, home).map_err(|p| JsError::new(&format!("{} {}: {}", p.what, p.number, p.error)))
 }
 
-/// A backup file back to `{set, saved, radio}`, or why not.
+/// A backup file back to `{set, saved, radio}` and `home` when the file says (a number, or null for none), or why not.
 #[wasm_bindgen]
 pub fn restore_file(text: &str) -> Result<String, JsError> {
     let (set, b) = plan::restore(text).map_err(|e| JsError::new(&e))?;
-    Ok(serde_json::json!({ "set": set, "saved": b.saved, "radio": b.radio }).to_string())
+    let mut out = serde_json::json!({ "set": set, "saved": b.saved, "radio": b.radio });
+    if let Some(h) = b.home {
+        out["home"] = h.into();
+    }
+    Ok(out.to_string())
 }
 
 /// The set's channels as a CHIRP CSV file: `{text, channels, left_out, lost_priority, notes}` (issue #85: what
@@ -1065,6 +1071,24 @@ pub fn image_check(kind: &str, btf: &[u8]) -> String {
     })
 }
 
+/// BACKUP-17: a stock file's own version and SSB patch address, `{version, ssb}`.
+#[wasm_bindgen]
+pub fn stock_file(file: &[u8]) -> String {
+    json(&ferrite_console_core::stockver::stock_file(file))
+}
+
+/// BACKUP-17: the stock version text in an RM-08 backup's MCU dump.
+#[wasm_bindgen]
+pub fn stock_version_in(mcu: &[u8]) -> Option<String> {
+    ferrite_console_core::stockver::version(mcu)
+}
+
+/// BACKUP-17: the RT-950 Pro stock version that keeps the SSB patch at `addr`.
+#[wasm_bindgen]
+pub fn stock_version_at(addr: u32) -> Option<String> {
+    ferrite_console_core::stockver::version_at(addr).map(Into::into)
+}
+
 /// The reader console's lines: `flash` -> `{id, vendor, size}`, `sys` -> `{uid}`, `flashcrc` -> `{crc, size}`; null
 /// when the line isn't one.
 #[wasm_bindgen]
@@ -1079,10 +1103,10 @@ pub fn reader_line(kind: &str, line: &str) -> String {
     }
 }
 
-/// The SSB patch in a stock `.BTF` (INST-10), or nothing.
+/// The SSB patch in a stock `.BTF` (INST-10), the RM-08's stock `.binX` or its backup's MCU dump, or nothing.
 #[wasm_bindgen]
-pub fn ssb_extract(btf: &[u8]) -> Option<Vec<u8>> {
-    install::ssb_extract(btf, true)
+pub fn ssb_extract(file: &[u8]) -> Option<Vec<u8>> {
+    install::ssb_in_file(file)
 }
 
 /// `{len, records, sha256, known}`.
@@ -1711,6 +1735,13 @@ pub fn sats_refresh(file: &str, held: &[u8]) -> Result<Vec<u8>, JsError> {
     sats::refresh(file, &recs).map(|v| v.concat()).map_err(|e| JsError::new(&e))
 }
 
+/// SAT-21 (console#259): the update a connect does by itself (`sats::refresh_held`): one record for one, in order.
+#[wasm_bindgen]
+pub fn sats_refresh_held(file: &str, held: &[u8]) -> Result<Vec<u8>, JsError> {
+    let recs: Vec<Vec<u8>> = held.chunks(sats::RECORD_LEN).map(<[u8]>::to_vec).collect();
+    sats::refresh_held(file, &recs).map(|v| v.concat()).map_err(|e| JsError::new(&e))
+}
+
 /// SAT-26: a satellite added in Console (JSON `sats::CustomIn`) as a row with its record (JSON), or what to fix.
 #[wasm_bindgen]
 pub fn sat_custom(input: &str) -> Result<String, JsError> {
@@ -2057,4 +2088,47 @@ impl Rt880Part {
 #[wasm_bindgen]
 pub fn rt880_check(bin: &[u8]) -> String {
     json(&rt880boot::check(bin))
+}
+
+/// The RM-08's screen over Bluetooth (LINK-80.1): its drawing commands drawn here with Ferrite's own code and fonts.
+#[cfg(feature = "radio-rm08")]
+#[wasm_bindgen]
+pub struct ScreenView(ferrite_console_core::ScreenView);
+
+#[cfg(feature = "radio-rm08")]
+#[wasm_bindgen]
+impl ScreenView {
+    #[wasm_bindgen(constructor)]
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> ScreenView {
+        ScreenView(ferrite_console_core::ScreenView::new())
+    }
+
+    pub fn feed(&mut self, bytes: &[u8]) {
+        self.0.feed(bytes)
+    }
+
+    /// Bytes were lost: nothing more is read until the next SYNC.
+    pub fn resync(&mut self) {
+        self.0.resync()
+    }
+
+    /// The radio draws otherwise than this viewer (LINK-80.2): ask it for pixels.
+    pub fn unfit(&self) -> bool {
+        self.0.unfit()
+    }
+
+    /// What changed since the last call (x0, y0, x1, y1, inclusive); empty for nothing.
+    pub fn take_dirty(&mut self) -> Vec<i32> {
+        self.0.take_dirty().map_or(Vec::new(), |(a, b, c, d)| vec![a, b, c, d])
+    }
+
+    /// The whole picture, RGB565, row by row.
+    pub fn pixels(&self) -> Vec<u16> {
+        self.0.px().to_vec()
+    }
+
+    pub fn syncs(&self) -> u32 {
+        self.0.syncs
+    }
 }
