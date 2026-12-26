@@ -7,6 +7,9 @@
 //   switched off), then Console sends the connect frames until a radio switched on with PTT held answers them.
 // How the blocks go, and when it must stop, is rt880send.ts. A stopped install starts again from a radio switched off
 // and on (the bootloader counts blocks and forgets only then).
+// An image that isn't rt880-ui's goes in with PTT held at power-on alone (`needsPtt`), never after a REBOOT: that leaves PTT
+// reading pressed until the radio is switched off, and rt880-ui alone puts that right when it starts. Another would start as
+// if PTT were held, and may transmit.
 // Only the image's blocks go, from 0x08002800: never the bootloader (0x08000000), never the SPI flash (the
 // calibration, the channels and settings).
 // - Fonts: a firmware after v0.65 keeps its channel names' fonts on the SPI flash, and its file has them after the image.
@@ -38,6 +41,9 @@ const OFF_WAIT_MS = 2 * 60_000;
 const RECOVER_WAIT_MS = 10 * 60_000;
 /** After the end frame: the new image starting before Console says HELLO. */
 const START_MS = 2500;
+
+/** With an image that isn't rt880-ui's: the bootloader starts it by itself after the last block. */
+const LET_GO = "Let go of PTT as soon as it says it is erasing: this file starts by itself, and transmits if PTT is still held.";
 
 class Stopped extends Error {}
 
@@ -112,6 +118,12 @@ class Rt880Updater {
   /** A file that passed its checks (and, when it isn't rt880-ui's, confirmed). */
   get canSend(): boolean {
     return !!this.check && this.check.problems.length === 0 && (this.check.ours || this.confirmOther);
+  }
+
+  /** This file may only go into a radio switched on with PTT held: rt880-ui from v0.46 on (it has the trailer) finds PTT
+   *  locked as pressed after a REBOOT and restarts once, which frees it. No other image does. */
+  get needsPtt(): boolean {
+    return !!this.check && !this.check.sealed;
   }
 
   /** The build that this part of the picked file is for; null: the file hasn't got it. */
@@ -211,6 +223,10 @@ class Rt880Updater {
   /** From a connected radio running rt880-ui, on the cable: REBOOT, then the bootloader. */
   async install() {
     if (this.running || !this.canSend) return;
+    if (this.needsPtt) {
+      this.error = "This file goes in with PTT held at power-on only: disconnect, then use First install and Recover below.";
+      return;
+    }
     const got = radio.takeForUpdate();
     if (!got) {
       this.error = "Connect the radio over the cable first.";
@@ -255,17 +271,18 @@ class Rt880Updater {
     this.power = true; // it may be one that an install stopped on, whoever's
     if (!(await this.wentQuiet(this.t, "Making sure the radio is off…"))) return;
     this.power = false;
-    await this.run(RECOVER_WAIT_MS, "Waiting for the radio: hold PTT and switch it on. You can let go once it says it is erasing.");
+    await this.run(RECOVER_WAIT_MS, `Waiting for the radio: hold PTT and switch it on. ${this.needsPtt ? LET_GO : "You can let go once it says it is erasing."}`);
   }
 
   /** After a failure, on the cable still held. Once the erase had started, only with the radio off first (the page
-   *  says so): a bootloader still waiting would answer at once and put the blocks in the wrong place. */
+   *  says so): a bootloader still waiting would answer at once and put the blocks in the wrong place. So with an image
+   *  that needs PTT: the one waiting may be there by a REBOOT. */
   async again() {
     if (this.running || !this.canSend || !this.t || !radio.holds(this.t)) return;
     this.error = "";
-    if (this.power && !(await this.wentQuiet(this.t, "Switch the radio off now."))) return;
+    if ((this.power || this.needsPtt) && !(await this.wentQuiet(this.t, "Switch the radio off now."))) return;
     this.power = false;
-    await this.run(RECOVER_WAIT_MS, "Waiting for the radio: hold PTT and switch it on.");
+    await this.run(RECOVER_WAIT_MS, `Waiting for the radio: hold PTT and switch it on.${this.needsPtt ? ` ${LET_GO}` : ""}`);
   }
 
   /** The radio is off: its bootloader, asked for up to 2 minutes, no longer answers. */

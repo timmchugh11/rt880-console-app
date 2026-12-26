@@ -963,6 +963,57 @@ test("an install that stops part way: Try again only from a radio switched off a
   assert.ok(Buffer.from(r.sent).equals(img));
 });
 
+/** Not rt880-ui's: no mark, no trailer. Radtel's own, say. */
+function another() {
+  const b = Buffer.alloc(SLOT, 0xff);
+  b.fill(0, 0, 4096);
+  u32(0x2000_99c8, 0x0800_2a01).copy(b, 0);
+  b.set([0x80, 0xb5], 0x200);
+  return b;
+}
+
+test("another firmware never goes in after a REBOOT: PTT would still read pressed when it starts", async () => {
+  await U.pick(file(another()));
+  U.confirmOther = true;
+  assert.deepEqual([U.check!.problems, U.canSend, U.needsPtt], [[], true, true]);
+  await U.install();
+  assert.deepEqual([U.stage, r.boot, r.installs, radio.phase], ["ready", false, 0, "connected"], "not even asked to restart");
+  assert.match(U.error, /PTT held at power-on only/);
+  await U.pick(file(image("f4a1e85"), part("f4a1e85")));
+  assert.equal(U.needsPtt, false);
+});
+
+test("another firmware: with PTT held at power-on it goes in, and the owner is told to let go", async () => {
+  await U.pick(file(another()));
+  U.confirmOther = U.confirmRadio = true;
+  Object.assign(radio, { phase: "idle" });
+  radio.openForUpdate = async () => ((radio.phase = "updating"), r as never);
+  radio.disconnect = async () => void (radio.phase = "idle");
+  const going = U.recover("cable");
+  await until(() => /hold PTT and switch it on\. Let go of PTT as soon as it says/.test(U.message), "told to switch it on, and to let go");
+  r.bootloader();
+  await going;
+  assert.deepEqual([U.stage, U.error, r.installs], ["done", "", 1]);
+  assert.ok(Buffer.from(r.sent).equals(another()));
+});
+
+test("another firmware, picked after an install that stopped in the bootloader: Try again wants the radio switched off first", async () => {
+  Object.assign(radio, { phase: "updating" });
+  radio.disconnect = async () => void (radio.phase = "idle");
+  Object.assign(U, { stage: "failed", holding: true, t: r, power: false }); // nothing was erased: a REBOOT, then stopped
+  r.bootloader();
+  await U.pick(file(another()));
+  U.confirmOther = true;
+  const going = U.again();
+  await until(() => /Switch it off now/.test(U.message), "told to switch it off");
+  assert.equal(r.sent.length, 0);
+  r.boot = false;
+  await until(() => /switch it on\. Let go of PTT/.test(U.message), "told to switch it on");
+  r.bootloader();
+  await going;
+  assert.deepEqual([U.stage, U.error, r.installs], ["done", "", 1]);
+});
+
 test("an install the radio didn't read back is never called done; it is once it was, later", async () => {
   for (const same of [true, false]) {
     [r.mute, r.build] = [true, null];

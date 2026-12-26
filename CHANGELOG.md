@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.2 (beta, 2026-12-26)
+
+A safety fix. For firmware v0.96, as 0.4.0 and 0.4.1; the radio's firmware doesn't change.
+
+- **Another firmware (Radtel's, say) goes only into a radio switched on with PTT held,** under **First install and Recover**. 0.4.1 and older also sent it from a connected radio. That leaves PTT reading as pressed until the radio is
+  switched off: rt880-ui puts it right when it starts, another firmware doesn't, and may transmit. If you went back that way, switch the radio off and on at once. Installing rt880-ui itself was never affected.
+- **The question about data that is already on the radio** was shown twice in 0.4.1. It is there once again.
+- **Going back to Radtel's firmware works:** V1.16 was put back on one radio with rt880-ui's command-line tool, and rt880-ui went back over it. The Firmware page says so.
+
 ## 0.4.1 (beta, 2026-12-26)
 
 Fixes, most of them Ferrite Console's own. For firmware v0.96, as 0.4.0; the radio's firmware doesn't change.

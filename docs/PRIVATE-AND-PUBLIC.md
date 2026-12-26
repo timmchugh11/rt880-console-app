@@ -12,7 +12,7 @@ This app was made on a private branch (`v1`) for one person's own radio. This is
 | Program | `ferrite-console-app` | `rt880-console` | the same |
 | `.ferrite` files | opened by a double click | read and saved as before, no file association | Ferrite Console owns it |
 | Browser storage | `ferrite-console-...` | `rt880-console-...` | a page on the same address keeps its own |
-| Version | Ferrite Console's 0.9.18 | its own, 0.4.1; About says what it is from | its releases aren't Ferrite's |
+| Version | Ferrite Console's 0.9.18 | its own, 0.4.2; About says what it is from | its releases aren't Ferrite's |
 
 The formats inside saved files (`ferrite-codeplug`, `ferrite-console-channels` and so on) are unchanged, so files go both ways. **Moving from the private app:** unwritten edits, the kept radio and the page's own settings stay under the old names. Write or save them there first.
 
@@ -29,7 +29,7 @@ The formats inside saved files (`ferrite-codeplug`, `ferrite-console-channels` a
 - A radio that says it is another model is refused at HELLO with the name of the right app, and nothing is written to it.
 - An image with rt880-ui's mark but no trailer is always refused (before: allowed for versions up to v0.45), and so is one with another radio's tag.
 - The published firmware v0.92 is v0.88 with two faults put right: nothing of the private v0.90's is asked of it.
-- A first install or Recover needs a tick that the radio is an RT-880 without GPS, and the page says what going back to stock takes, and that it hasn't been tried.
+- A first install or Recover needs a tick that the radio is an RT-880 without GPS, and the page says what going back to stock takes, and what of it was tried.
 
 ## Added
 

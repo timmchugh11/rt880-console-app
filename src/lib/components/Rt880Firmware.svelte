@@ -73,18 +73,18 @@
     {#if U.check && !U.check.ours && !U.check.problems.length}
       <label class="confirm" data-k="other">
         <input type="checkbox" bind:checked={U.confirmOther} disabled={U.running} />
-        This isn't {FIRMWARE_NAME}, and nothing in it says which radio it is for. I know it is for the RT-880 without GPS. It replaces the firmware, and {APP_NAME} can't talk to the radio afterwards. Nobody has tried sending such a file from here yet.
+        This isn't {FIRMWARE_NAME}, and nothing in it says which radio it is for. I know it is for the RT-880 without GPS. It replaces the firmware, and {APP_NAME} can't talk to the radio afterwards. It goes in with PTT held at power-on, with First install and Recover below: installed without PTT it would start as if PTT were held, and may transmit. Nobody has tried sending such a file from here yet.
       </label>
     {/if}
     <div class="row">
       <input bind:this={input} type="file" accept=".bin" hidden onchange={pick} />
       <button class="btn" disabled={U.running} onclick={() => input.click()}>Choose a .bin…</button>
-      <button class="btn primary" data-k="install" disabled={!connected || !U.canSend || U.running} onclick={() => U.install()}>Install</button>
+      <button class="btn primary" data-k="install" disabled={!connected || !U.canSend || U.needsPtt || U.running} onclick={() => U.install()}>Install</button>
       {#if noFonts || noPages}<button class="btn" data-k="missing" disabled={!U.canParts} onclick={() => U.installParts()}>Write what is missing</button>{/if}
       {#if !connected && !U.running && !holds}<span class="sub">Connect a radio that runs {FIRMWARE_NAME} over the cable to update it. For any other, see First install and Recover below.</span>{/if}
     </div>
     <p class="sub hint">Over the cable: the radio restarts into its bootloader by itself, no PTT, about two minutes in all. Only the firmware area is written, and the channel names' fonts and some of its screens in places of their own: channels and settings stay, and the bootloader and calibration are never touched.</p>
-    <p class="sub hint" data-k="no-way-back"><strong>Going back to Radtel's firmware</strong> takes Radtel's own update program and firmware file, with PTT held at power-on. {APP_NAME} has neither and can't read the old firmware out of the radio, so get both before you install. It should work, but nobody has tried it from {FIRMWARE_NAME} yet.</p>
+    <p class="sub hint" data-k="no-way-back"><strong>Going back to Radtel's firmware</strong> takes Radtel's own update program and firmware file, with PTT held at power-on. {APP_NAME} has neither and can't read the old firmware out of the radio, so get both before you install. It works: Radtel's V1.16 was put back on one radio, and {FIRMWARE_NAME} went on again over it. That was with {FIRMWARE_NAME}'s own tool; Radtel's program hasn't been tried for it.</p>
     <p class="sub hint"><a href={FIRMWARE_URL} target="_blank" rel="noopener">{FIRMWARE_NAME} releases ↗</a></p>
   </section>
 
@@ -124,23 +124,6 @@
     </section>
   {/if}
 
-  {#if U.old && connected}
-    {@const n = U.old.at.length}
-    <section class="card" data-k="old-data">
-      <h2>There is already some data in their place</h2>
-      <p class="sub">
-        Where rt880-ui keeps {U.old.these.join(" and ")}, the radio already has {n === 1 ? "a block" : `${n} blocks`} of 4 KB with data in {n === 1 ? "it" : "them"}, {n === 1 ? "" : "the first "}at
-        <span class="fname">0x{Math.min(...U.old.at).toString(16)}</span>. It may be settings or records that were saved on the radio before rt880-ui was installed: installing doesn't clear them. A write that was cut short can leave some too.
-      </p>
-      <p class="sub hint">Console doesn't write over it unasked. If you replace it, it is gone from the radio, so save a copy first (Console can't put it back). rt880-ui's own channels and settings are kept somewhere else and stay, and the calibration is never touched. If you leave it, the radio still works, without what belongs there.</p>
-      <div class="row">
-        <button class="btn" data-k="old-save" disabled={U.running} onclick={() => U.saveOld()}>Save a copy…</button>
-        <button class="btn danger" data-k="old-replace" disabled={!U.copied || !U.canParts} onclick={() => U.replaceOld()}>Replace it</button>
-        {#if U.copied}<span class="sub" data-k="old-saved">{saveLine(U.copied, "Saved")}</span>{/if}
-      </div>
-    </section>
-  {/if}
-
   <section class="card" data-k="rt880-recover">
     <h2>First install and Recover</h2>
     <p class="sub">For a radio on other firmware, one that doesn't start, or one an update stopped on. It must be switched off and on first: the steps below do that. The bootloader at the start of the chip is never written, so this can be tried again.</p>
@@ -148,7 +131,7 @@
       <li>Choose the file above: {FIRMWARE_NAME}'s <span class="fname">-slot.bin</span>, or the image to go back to.</li>
       <li>Turn the radio off, with the cable in.</li>
       <li>Press Wait for the radio (and pick the cable).</li>
-      <li>Hold PTT and turn the radio on. You can let go once it says it is erasing.</li>
+      <li>Hold PTT and turn the radio on. Let go once it says it is erasing.</li>
     </ol>
     <label class="confirm" data-k="confirm-radio">
       <input type="checkbox" bind:checked={U.confirmRadio} disabled={U.running} />

@@ -3339,7 +3339,7 @@ dependencies = [
 
 [[package]]
 name = "rt880-console"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "btleplug",
  "ferrite-console-core",
