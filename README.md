@@ -1,6 +1,6 @@
 # RT880 Console
 
-An unofficial companion app for the **Radtel RT-880 without GPS** running [rt880-ui](https://github.com/timmchugh11/rt880-firmware): the radio's screen and keys on the computer, its channels, zones and settings, and its firmware.
+An unofficial companion app for the **Radtel RT-880** running [rt880-ui](https://github.com/timmchugh11/rt880-firmware): the radio's screen and keys on the computer, its channels, zones and settings, and its firmware. So far it has only been used with the standard model, without GPS. Its GPS parts, for the RT-880G, are built in, but no RT-880G has been connected yet.
 
 Built from [Ferrite](https://ferritefw.dev) by Alex Harvey: this is Ferrite Console 0.9.18 (and the 36 commits after it), changed for one radio. **Unofficial: not supported by the Ferrite project.** Please don't take its bugs there. For Ferrite's own radios use Ferrite Console.
 
@@ -17,7 +17,8 @@ Both were taken with the firmware's simulator and its example channels, not a ra
 | Radio | |
 | --- | --- |
 | Radtel RT-880 without GPS, with rt880-ui on it | supported; one was tried |
-| Radtel RT-880G (with GPS), other RT-880 boards or bootloaders | not supported: don't install anything |
+| Radtel RT-880G (with GPS) | GPS parts built in but untested: don't install the firmware on one yet |
+| Other RT-880 boards or bootloaders | not supported: don't install anything |
 | Any other model, Ferrite's own radios too | not supported: the app says so and writes nothing |
 
 Nothing in the RT-880's bootloader says which RT-880 it is, so the app can't tell. It asks you before a first install.
