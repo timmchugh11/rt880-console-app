@@ -350,7 +350,7 @@ class Channels {
       }
       let home: Home;
       try {
-        const rec = await link.readRecord(P.what.SETTINGS, 0);
+        const rec = await radio.readSettings(link);
         home = rec ? settingsHome(rec) : undefined;
       } catch {
         home = undefined; // a radio without the record (the demo radio): the home channel isn't known
@@ -774,7 +774,7 @@ class Channels {
       }
       // After the records (home N needs channel N on the radio): the settings record with it (decision 347).
       if (home) {
-        const rec = await link.readRecord(P.what.SETTINGS, 0);
+        const rec = await radio.readSettings(link);
         if (!rec) throw new Error("home channel: the radio has no settings record");
         const p = settingsPlan(rec, {}, settingsWithHome(rec, home.to ?? null), {});
         if (p.problems.length) throw new Error(`home channel: ${p.problems[0].error}`);

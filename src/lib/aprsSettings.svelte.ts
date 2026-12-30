@@ -105,7 +105,7 @@ class AprsSettings {
     if (!link) throw new Error("Connect to a radio first.");
     radio.busy = this.busy = "Reading APRS settings";
     try {
-      if (!this.settingsRec.length) this.settingsRec = (await link.readRecord(P.what.SETTINGS, 0)) ?? new Uint8Array();
+      if (!this.settingsRec.length) this.settingsRec = (await radio.readSettings(link)) ?? new Uint8Array();
       let r: Uint8Array | null;
       try {
         r = await link.readRecord(P.what.APRS, 0);
@@ -246,6 +246,7 @@ class AprsSettings {
     } catch (e) {
       error ||= `the read back failed: ${(e as Error).message}`;
     }
+    await radio.refreshInfo(); // the callsign (console#281)
     this.write = { step: "done", plan, verified, error, kept };
   }
 

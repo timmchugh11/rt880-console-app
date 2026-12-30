@@ -95,7 +95,7 @@
 
   const connected = $derived(radio.phase === "connected");
   /** The last channel number: the connected radio's, else Ferrite's. */
-  const maxNumber = $derived(Math.min(choices?.maxChannels ?? 4000, radio.maxChannels));
+  const maxNumber = $derived(choices ? Math.min(choices.maxChannels, radio.maxChannels) : 4000); // (the radio's limit comes from the core too: not before it is loaded)
   const busy = $derived(!!channels.progress || (!!channels.write && channels.write.step !== "review" && channels.write.step !== "done"));
   const t = $derived(channels.table);
   const dirty = $derived(channels.dirty);
@@ -134,6 +134,63 @@
     if (next <= max) out.push({ gap: [next, next] });
     return out;
   });
+  // console#252: a long table draws only the rows near the screen (4,000 rows took seconds an edit and 2 GB). It goes in
+  // blocks, a <tbody> each: one far from the screen is an empty row as tall as it was drawn (or as rows so far are).
+  // A table of WHOLE rows or fewer is one block, always drawn.
+  const WHOLE = 200;
+  const BLOCK = 50;
+  /** A block is drawn within NEAR px of the screen, and goes again past FAR (apart, so none flickers at the edge). */
+  const NEAR = 600;
+  const FAR = 1500;
+  const blocks = $derived.by((): Row[][] => {
+    if (rows.length <= WHOLE) return [rows];
+    return Array.from({ length: Math.ceil(rows.length / BLOCK) }, (_, i) => rows.slice(i * BLOCK, (i + 1) * BLOCK));
+  });
+  let drawn = $state.raw<ReadonlySet<number>>(new Set([0]));
+  let scroller = $state<HTMLElement>();
+  /** A row's height in each block when last drawn, and in the first one drawn (for those not drawn yet). */
+  const heights = new Map<number, number>();
+  let rowHeight = $state(0);
+  /** The block `focusRow` is about to focus in: kept meanwhile. */
+  let hold = -1;
+  /** Works out which blocks to draw, from where they are on the screen. The one with the focus (and the ones beside it,
+   *  for Tab) and the one a drag started in stay, however far they scroll. */
+  function place() {
+    if (!scroller || blocks.length < 2) return;
+    const box = scroller.getBoundingClientRect();
+    const [top, bottom] = [Math.max(box.top, 0), Math.min(box.bottom, window.innerHeight)];
+    const bodies = [...scroller.querySelectorAll("tbody")];
+    const focus = bodies.findIndex((b) => b.contains(document.activeElement));
+    const from = dragFrom === null ? -1 : bodies.findIndex((b) => b.querySelector(`tr[data-n="${dragFrom}"]`));
+    const next = new Set<number>();
+    bodies.forEach((b, i) => {
+      const r = b.getBoundingClientRect();
+      const on = drawn.has(i);
+      if (on && r.height) {
+        heights.set(i, r.height / blocks[i].length);
+        rowHeight ||= r.height / blocks[i].length;
+      }
+      const room = on ? FAR : NEAR;
+      if ((r.bottom > top - room && r.top < bottom + room) || (focus >= 0 && Math.abs(i - focus) <= 1) || i === from || i === hold) next.add(i);
+    });
+    if (next.size !== drawn.size || [...next].some((i) => !drawn.has(i))) drawn = next;
+  }
+  $effect(() => {
+    void blocks;
+    void drawn;
+    place();
+  });
+  /** The focus to channel `n`'s row (`what` in it), drawn first when it's far off. */
+  async function focusRow(n: number, what: string) {
+    const i = rows.findIndex((r) => r.c?.number === n);
+    if (i >= 0 && blocks.length > 1) {
+      hold = Math.floor(i / BLOCK);
+      drawn = new Set([...drawn, hold]);
+    }
+    await settle();
+    document.querySelector<HTMLElement>(`tr[data-n="${n}"] ${what}`)?.focus();
+    hold = -1;
+  }
   const active = $derived(activeN === null ? null : (t.channels.find((c) => c.number === activeN) ?? null));
   const toneWords = $derived(choices ? ["off", ...choices.ctcss, ...choices.dcs.flatMap((d) => [`D${d}N`, `D${d}I`])] : []);
   const shownPicked = $derived(shown.filter((c) => selected.has(c.number)).length);
@@ -315,7 +372,7 @@
     follow(r.moved);
     activeN = r.added;
     say(`Channel ${r.added} added${along(r.moved, new Set())}.${r.moved.size ? ` ${SLOT_NOTE}${homeNote()}` : ""}`, true);
-    void settle().then(() => document.querySelector<HTMLInputElement>(`tr[data-n="${r.added}"] input.name`)?.focus());
+    void focusRow(r.added, "input.name");
   }
 
   /** console#104: Renumber…: what it changes, asked first. */
@@ -381,7 +438,7 @@
     // The rows are keyed by number, so the one that had focus may now show another channel: focus the handle at the
     // new number once the table has redrawn.
     await settle();
-    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`tr[data-n="${to}"] button.grip`)?.focus());
+    requestAnimationFrame(() => void focusRow(to, "button.grip"));
   }
 
   function tickAll(on: boolean) {
@@ -443,7 +500,7 @@
     search = "";
     if (n) {
       activeN = n;
-      queueMicrotask(() => document.querySelector<HTMLInputElement>(`tr[data-n="${n}"] input.name`)?.focus());
+      void focusRow(n, "input.name");
     }
   }
 
@@ -493,7 +550,11 @@
     if (menuOpen && !el.closest(".file")) menuOpen = false;
     if (rowMenu && !el.closest(".rowmenu, button.more")) rowMenu = null;
   }}
-  onscroll={() => (rowMenu = null)}
+  onscroll={() => {
+    rowMenu = null;
+    place();
+  }}
+  onresize={place}
 />
 
 <div class="page">
@@ -700,7 +761,7 @@
           </div>
         {/if}
         <div class="work" class:with-panel={!!active}>
-          <div class="scroll">
+          <div class="scroll" bind:this={scroller} onscroll={place}>
             <table class="grid">
               <thead>
                 <tr>
@@ -717,8 +778,12 @@
                   <th>Power</th><th>Zone</th><th title="Scan skip">Skip</th><th></th>
                 </tr>
               </thead>
+              {#each blocks as block, i (i)}
               <tbody>
-                {#each rows as r (r.c ? r.c.number : `gap${r.gap[0]}`)}
+                {#if blocks.length > 1 && !drawn.has(i)}
+                  <tr class="far" aria-hidden="true"><td colspan="11" style:height={`${block.length * (heights.get(i) ?? (rowHeight || 30))}px`}></td></tr>
+                {:else}
+                {#each block as r (r.c ? r.c.number : `gap${r.gap[0]}`)}
                   {#if r.gap}
                     {@const [a, b] = r.gap}
                     <tr
@@ -769,7 +834,9 @@
                 {:else}
                   <tr><td colspan="10" class="empty">No channel matches.</td></tr>
                 {/each}
+                {/if}
               </tbody>
+              {/each}
             </table>
           </div>
           {#if active}
@@ -1347,8 +1414,9 @@
   .grid :global(input.small) {
     width: 60px;
   }
+  /* A set width: its list is filled only while it has the focus, and the column would jump. */
   .grid :global(select.zone) {
-    max-width: 160px;
+    width: 160px;
   }
   .grid :global(td.ck) {
     text-align: center;
@@ -1400,6 +1468,10 @@
   .grid :global(button.more:focus-visible) {
     opacity: 1;
     border-color: var(--line);
+  }
+  .grid tr.far td {
+    padding: 0;
+    border: 0;
   }
   .grid tr.gap td {
     color: var(--sub);

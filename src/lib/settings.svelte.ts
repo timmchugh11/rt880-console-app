@@ -5,6 +5,7 @@
 // back), backup files back in. Every value, choice, check and diff is the Rust core's (ferrite's own App and link session);
 // this file moves records and lines.
 import { lengthNote } from "./recordLength";
+import { cutSettings } from "./rt880settings";
 import { backupFailed } from "./backupError";
 import {
   extrasFromAcars,
@@ -187,7 +188,7 @@ class RadioSettings {
     if (!link) throw new Error("Connect to a radio first.");
     radio.busy = this.busy = "Reading settings";
     try {
-      const r = await link.readRecord(P.what.SETTINGS, 0);
+      const r = await radio.readSettings(link);
       if (!r) throw new Error("The radio has no settings record.");
       return { record: r, extras: await readExtras(link) };
     } finally {
@@ -307,6 +308,7 @@ class RadioSettings {
         m = { ...m, record: k.record };
         radioOnly = [...new Set([...this.radioOnly, ...k.kept])];
       }
+      if (radio.settingsCut) m = { ...m, record: cutSettings(m.record) };
       const plan = settingsPlan(fresh, extras, m.record, m.extras);
       this.write = reviewStep(plan, fresh, kept, m, this.whole, radioOnly);
     } catch (e) {
@@ -344,6 +346,7 @@ class RadioSettings {
     } catch (e) {
       error ||= `the read back failed: ${(e as Error).message}`;
     }
+    await radio.refreshInfo(); // the callsign (console#281)
     this.write = { step: "done", plan, verified, error, kept };
   }
 

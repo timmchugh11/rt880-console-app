@@ -12,7 +12,7 @@ export const APP_NAME = "RT880 Console";
 /** This app's own version (package.json), not Ferrite Console's. */
 export const APP_VERSION: string = typeof __CONSOLE_VERSION__ === "string" ? __CONSOLE_VERSION__ : "dev";
 /** What it was made from. */
-export const BASED_ON = "Ferrite Console 0.9.18";
+export const BASED_ON = "Ferrite Console 0.9.20";
 /** The one radio it is for, and the firmware on it. */
 export const RADIO_NAME = "Radtel RT-880 without GPS";
 export const FIRMWARE_NAME = "rt880-ui";

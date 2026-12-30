@@ -1,5 +1,5 @@
 // Ferrite beside this checkout, as this app builds against it (Cargo.toml's paths, scripts/fonts.mjs): Alex Harvey's
-// Ferrite at one commit of its main branch (312 after v0.9.18) with patches/ferrite-radio-rt880.patch, which adds the RT-880 to the radios its crates can be
+// Ferrite 0.9.20 with patches/ferrite-radio-rt880.patch, which adds the RT-880 to the radios its crates can be
 // built for. Needs git and Node, nothing else.
 //   node tools/setup-ferrite.mjs                 clones https://github.com/FerriteFW/ferrite into ../ferrite
 //   node tools/setup-ferrite.mjs --from REPO     from another copy of it (a path or an address)
@@ -10,7 +10,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const COMMIT = "311d29e20f885c1f85a536abcf5fffda45d5f94f";
+const COMMIT = "a6859551e48272c637498dae2465b8a7daee040f";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const patch = join(root, "patches/ferrite-radio-rt880.patch");
 const arg = (name, otherwise) => {
@@ -40,5 +40,5 @@ if (existsSync(to)) {
   }
   git("-C", to, "-c", "user.name=setup-ferrite", "-c", "user.email=setup-ferrite@localhost", "am", "-q", patch);
   if (!patched()) fail("the patch went on, but the RT-880 isn't there");
-  console.log(`${to}: Ferrite at ${COMMIT.slice(0, 8)} with the RT-880's patch`);
+  console.log(`${to}: Ferrite 0.9.20 (${COMMIT.slice(0, 8)}) with the RT-880's patch`);
 }

@@ -2,7 +2,7 @@
 
 An unofficial companion app for the **Radtel RT-880** running [rt880-ui](https://github.com/timmchugh11/rt880-firmware): the radio's screen and keys on the computer, its channels, zones and settings, and its firmware. So far it has only been used with the standard model, without GPS. Its GPS parts, for the RT-880G, are built in, but no RT-880G has been connected yet.
 
-Built from [Ferrite](https://ferritefw.dev) by Alex Harvey: this is Ferrite Console 0.9.18 (and the 36 commits after it), changed for one radio. **Unofficial: not supported by the Ferrite project.** Please don't take its bugs there. For Ferrite's own radios use Ferrite Console.
+Built from [Ferrite](https://ferritefw.dev) by Alex Harvey: this is Ferrite Console 0.9.20, changed for one radio. **Unofficial: not supported by the Ferrite project.** Please don't take its bugs there. For Ferrite's own radios use Ferrite Console.
 
 > **Experimental.** A community beta, tried on one RT-880 ([what was, and what wasn't](docs/RT880.md#firmware)). Nothing here is approved or tested for compliance, and you are responsible for what your radio transmits. Installing firmware can leave a radio without a working one: read its [recovery page](https://github.com/timmchugh11/rt880-firmware/blob/main/docs/RECOVERY.md) first.
 
@@ -32,6 +32,8 @@ Nothing in the RT-880's bootloader says which RT-880 it is, so the app can't tel
 - **APRS messages** (firmware v0.84 on): read and delete those the radio has kept. Writing one needs the firmware build that transmits; the released one receives only.
 - **APRS stations heard** (v0.88 on): who, how long ago, how often, by which path, and what they said.
 - **With firmware v0.96** (this app from 0.4.0): APRS settings, contacts and quick messages; the pager's messages and names; satellites, from orbit elements you paste in; channel positions and range presets. [Read from a radio; writing these was tried only with the simulated one](docs/RT880.md).
+- **With firmware v0.109** (this app from 0.5.0): your own picture on the radio's screen when it switches on.
+- **The stock firmware's voice prompts:** firmware v0.109 goes over some of them. The app has you save a copy first, and can put it back if you return to the stock firmware. [Not tried on a radio yet](docs/RT880.md#firmware).
 - **Files:** one `.ferrite` file holds channels, zones and settings, in the same format as Ferrite Console's.
 
 It never keys the radio, with one exception: a message you send from the Messages page goes out by the radio's own APRS rules, if its firmware can transmit and APRS mode is on. It never writes its calibration or bootloader. It asks no server for anything: no updates, no maps, no statistics. [docs/DATA-SERVICES.md](docs/DATA-SERVICES.md) has what could be turned on in a build of your own.
@@ -64,7 +66,7 @@ Tests and the code's layout: [DEVELOPING.md](DEVELOPING.md).
 
 | | |
 | --- | --- |
-| The app, its editors, layouts, themes and link code | Ferrite Console 0.9.18 and Ferrite (its main branch after 0.9.18), by Alex Harvey |
+| The app, its editors, layouts, themes and link code | Ferrite Console 0.9.20 and Ferrite 0.9.20, by Alex Harvey |
 | The RT-880's parts: its model, firmware page and drawing | this project ([docs/RT880.md](docs/RT880.md)) |
 | How the RT-880's bootloader talks | [fagci's rt880-fw](https://github.com/fagci/rt880-fw) |
 | The built-in channel sets | made by hand for NeonPlug, Ferrite Console's forerunner ([tools/library/README.md](tools/library/README.md)) |

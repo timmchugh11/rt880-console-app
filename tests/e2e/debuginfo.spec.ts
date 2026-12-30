@@ -20,7 +20,7 @@ test("debug info: version, connection, the link's log", async ({ page }) => {
   const path = join(shotsDir(), `debug-${Date.now()}.txt`);
   await d.saveAs(path);
   const text = readFileSync(path, "utf8");
-  expect(text).toMatch(/^RT880 Console \d+\.\d+\.\d+ \(web; unofficial, from Ferrite Console 0\.9\.18\)/);
+  expect(text).toMatch(/^RT880 Console \d+\.\d+\.\d+ \(web; unofficial, from Ferrite Console 0\.9\.20\)/);
   expect(text).toContain("== connection");
   expect(text).toMatch(/phase connected, cable Bridge/);
   expect(text).toMatch(/radio as read: \d+ channels, \d+ zones/);

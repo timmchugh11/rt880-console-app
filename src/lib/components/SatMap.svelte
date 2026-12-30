@@ -5,7 +5,7 @@
   import { satMap, type SatMap, type SatRow } from "../core";
   import { library } from "../library.svelte";
   import { hm, passLong } from "../satpass";
-  import { ATTRIBUTION, loadLeaflet, NO_TILES, TILES, type Leaflet, type LLayer, type LMap } from "../leaflet";
+  import { ATTRIBUTION, loadLeaflet, NO_TILES, TILE_REFERRER, TILES, type Leaflet, type LLayer, type LMap } from "../leaflet";
   import { HAS_MAP } from "../edition";
 
   // `place`: the Near me place, else this computer's (the page finds it: decision 398); `placeNote` why there is none
@@ -38,7 +38,7 @@
       .then((l) => {
         if (gone) return;
         map = l.map(el!, { worldCopyJump: true, minZoom: 1 }).setView([20, 0], 1);
-        if (!NO_TILES) l.tileLayer(TILES, { maxZoom: 10, attribution: ATTRIBUTION }).addTo(map);
+        if (!NO_TILES) l.tileLayer(TILES, { maxZoom: 10, attribution: ATTRIBUTION, referrerPolicy: TILE_REFERRER }).addTo(map);
         L = l;
       })
       .catch((e) => (mapError = (e as Error).message));

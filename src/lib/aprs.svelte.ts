@@ -159,7 +159,7 @@ class Aprs {
       this.events = 0;
       if (!this.me) await this.position();
       try {
-        const rec = await link.readRecord(P.what.SETTINGS, 0);
+        const rec = await radio.readSettings(link);
         if (rec) this.units = settingsUnits(rec);
       } catch {
         /* a radio without the record (the demo radio): metric */

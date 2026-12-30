@@ -5,7 +5,7 @@
 import { bluetoothNote, rt950Session } from "./sessionkind";
 import { liveAtConnect, liveStreams } from "./livegate";
 import { debugLog } from "./debuglog";
-import { loadCore, modelById, newLiveClient, P, parseEvent, RM08, RT950, rt880Gps, useCoreFor, type LiveClient, type RadioModel, parseUi, stateMerge, stateParse, tunePayload, type AprsEvent, type Hello, type Info, type RadioNow, type TuneOp, type Ui } from "./core";
+import { loadCore, modelById, newLiveClient, P, parseEvent, RM08, RT950, rt880Gps, rt880Picture, settingsLen, useCoreFor, type LiveClient, type RadioModel, parseUi, stateMerge, stateParse, tunePayload, type AprsEvent, type Hello, type Info, type RadioNow, type TuneOp, type Ui } from "./core";
 import { Link, RadioError, TimeoutError } from "./link";
 import { cablePrefs } from "./cablePrefs.svelte";
 import { LossWatch } from "./bleStep";
@@ -18,6 +18,8 @@ import { RM08_BUILD } from "./rm08build";
 import { EventMirror, SCREEN_EVENT, type MirrorLink } from "./rm08screen";
 import { RM08_SOON, unknownModel } from "./comingsoon";
 import { rm08touch } from "./rm08touch.svelte";
+import { padSettings } from "./rt880settings";
+import { ASK as ASK_PICTURE } from "./rt880picture";
 import { channelLimit, contactLimit, hasPart, waypointLimit, zoneLimit, type RadioPart } from "./radios";
 import { APP_VERSION as CONSOLE_VERSION, OTHER_RADIOS, onlyThisRadio } from "./edition";
 
@@ -34,6 +36,8 @@ const FAILS_SHOWN = 2;
 const RENEW_MS = 5000;
 /** Live View by events: no update this long (the radio sends one at least every 5 s) asks for the whole state. */
 const UI_SILENT_MS = 12_000;
+/** Live View: the radio's INFO asked again this often, for a callsign changed on the radio itself (console#281). */
+const INFO_MS = 10_000;
 /** The cable's readbacks failing in a row before the radio counts as gone (restarted: it speaks 115200 again). */
 const LOST_AFTER = 5;
 /** Reconnecting: a try this often (the first few quicker), for this long at most. */
@@ -189,6 +193,20 @@ class Radio {
       ));
     this.gps = this.rt880 && there;
     rt880Gps(this.gps);
+  }
+  /** The settings last read came without 0.9.20's bytes (rt880settings.ts). */
+  settingsCut = false;
+  /** The settings record, an older RT-880's as long as this Console's. */
+  async readSettings(link: Link): Promise<Uint8Array | null> {
+    const rec = await link.readRecord(P.what.SETTINGS, 0);
+    const full = rec && this.rt880 ? padSettings(rec, settingsLen()) : rec;
+    this.settingsCut = full !== rec;
+    return full;
+  }
+  /** Whether this RT-880's firmware has a boot picture, for Radio Settings: only the radio says so, at each connect and
+   *  on the Boot picture page. */
+  hasPicture(there: boolean) {
+    rt880Picture(this.rt880 && there);
   }
   get maxZones(): number {
     return zoneLimit(this.slug, P.limits.zones);
@@ -633,6 +651,8 @@ class Radio {
       }
     } else if (this.kind === "cable" && this.t?.baud) this.baud = this.t.baud; // what opened the port keeps the rate
     if (this.rt880) await this.lookGps(link);
+    // (one question, not askPicture's wait for a radio that transmits)
+    if (this.rt880) this.hasPicture(await link.ask(P.msg.DATA_READ, new Uint8Array([ASK_PICTURE])).then((a) => a.status === 0, () => false));
     if (gen !== this.generation) return;
     this.phase = "connected";
     this.lastEvSeq = null;
@@ -862,7 +882,23 @@ class Radio {
     }
   }
 
+  /** INFO again while connected (console#281): the callsign, set by a settings write or on the radio itself, shows
+   * without a reconnect. Kept as it is when nothing changed, so what follows `info` doesn't run again. */
+  async refreshInfo(): Promise<void> {
+    const link = this.link;
+    if (!link || this.phase !== "connected") return;
+    this.infoAt = performance.now();
+    try {
+      const i = await link.info();
+      if (link === this.link && JSON.stringify(i) !== JSON.stringify(this.info)) this.info = i;
+    } catch {
+      /* the next turn asks again */
+    }
+  }
+  private infoAt = 0;
+
   private async poll(gen: number) {
+    this.infoAt = performance.now();
     while (gen === this.generation && this.phase === "connected") {
       if (this.liveNow && this.link && !this.busy && !this.byEventsSoon) {
         const t0 = performance.now();
@@ -886,7 +922,10 @@ class Radio {
           }
         }
       }
-      const gap = this.liveNow && !this.byEventsSoon ? POLL_GAP_MS[this.kind ?? "cable"] : 60_000;
+      // Live View shows the callsign: asked again now and then, for one changed on the radio
+      if (this.liveNow && !this.busy && !this.fails && performance.now() - this.infoAt >= INFO_MS) await this.refreshInfo();
+      if (gen !== this.generation) return;
+      const gap = this.liveNow && !this.byEventsSoon ? POLL_GAP_MS[this.kind ?? "cable"] : this.liveNow ? INFO_MS : 60_000;
       await new Promise<void>((r) => {
         this.wake = r;
         setTimeout(r, Math.max(gap, 20));

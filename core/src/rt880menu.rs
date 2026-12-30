@@ -4,8 +4,8 @@
 //! The firmware is another repository (rt880-firmware; rt880-ui before it was public), read as text from a folder above this one; without it those tests pass
 //! and say they were skipped.
 
-use crate::settings::{leaves, plan, radio_write, record_of, rt880_gps, set, settings_of, view, Extras, Item, Kind, WATCH_ZONES};
-use ferrite_app::lacks::{lacked, set_gps};
+use crate::settings::{leaves, plan, radio_write, record_of, rt880_gps, rt880_picture, set, settings_of, view, Extras, Item, Kind, WATCH_ZONES};
+use ferrite_app::lacks::{lacked, set_gps, set_picture};
 use ferrite_app::settings::{Settings, GPS_AUTO, GPS_OFF};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -83,6 +83,8 @@ fn lacks_what_the_firmware_greys() {
     let gps: Vec<&[u8]> = vec![&[6, 1], &[6, 2], &[6, 7], &[6, 8], &[7, 5, 4]];
     assert!(gps.iter().all(|p| lacked(p) == Some("no GPS here")));
     set_gps(true); // (the test's radio has one: the table is what is compared)
+    // a firmware before it had a boot picture greys that row
+    set_picture(rows[&[7u8, 3, 4][..]].is_none());
     for (p, why) in &rows {
         let why = here(why.as_deref());
         if lacked(p) != why {
@@ -100,6 +102,7 @@ fn lacks_what_the_firmware_greys() {
         }
     }
     set_gps(false);
+    set_picture(false);
     assert!(wrong.is_empty(), "the two disagree:\n{}", wrong.join("\n"));
 }
 
@@ -107,7 +110,8 @@ fn item(rec: &[u8], ex: &Extras, id: &str) -> Item {
     view(rec, ex).groups.into_iter().flat_map(|g| g.items).find(|i| i.id == id).unwrap_or_else(|| panic!("{id}: not shown"))
 }
 
-/// Where the firmware takes only some of a setting's values (its model.rs), Console offers those and no others.
+/// Where the firmware has a list of a setting's values of its own (its model.rs), Console offers those and no others, the
+/// lowest first, whatever order the firmware keeps them in.
 #[test]
 fn choices_are_the_firmwares() {
     let _none = no_receiver();
@@ -125,11 +129,55 @@ fn choices_are_the_firmwares() {
     for (id, name, field) in lists {
         let (_, at) = src.split_once(&format!("const {name}: [u8; ")).unwrap_or_else(|| panic!("{name}: not in model.rs"));
         let at = at.split_once("= [").unwrap().1.split_once(']').unwrap().0;
-        let want: Vec<u8> = at.split(',').map(|v| v.trim().parse().unwrap()).collect();
+        let mut want: Vec<u8> = at.split(',').map(|v| v.trim().parse().unwrap()).collect();
+        want.sort_unstable();
         let got: Vec<u8> = item(&rec, &ex, id).choices.iter().map(|c| field(&settings_of(&set(&rec, &ex, id, c).unwrap().0))).collect();
         assert_eq!(got, want, "{id} {name}");
     }
     assert_eq!(item(&rec, &ex, "0 6 6").choices, ["24 h", "12 h"], "no GPS here");
+}
+
+/// The settings record of the firmware before v0.105 is this one without its last two bytes, which are 0 unless set: Picture time
+/// and Dual scan, neither of them its. (src/lib/rt880settings.ts puts them after it.)
+#[test]
+fn an_older_firmwares_record_lacks_two_bytes() {
+    let whole = record_of(&Settings { boot_card: 1, tx_timeout: 4, msg_card: false, ..Settings::DEFAULT });
+    let old = &whole[..whole.len() - 2];
+    assert_eq!(record_of(&settings_of(old)), whole);
+    assert_eq!([old, &[0, 0]].concat(), whole);
+    let (tail, at) = (record_of(&Settings { picture_time: 2, dual_scan: true, ..Settings::DEFAULT }), whole.len() - 2);
+    assert_eq!((&tail[at..], &tail[..at]), (&[2u8, 1][..], &record_of(&Settings::DEFAULT)[..at]));
+}
+
+/// Boot screen is Logo or Owner card, 0 and 1 in the byte that was the owner card's bool before the firmware's v0.105: what is written
+/// is right for both, and Picture is never offered, nor kept from another radio's file.
+#[test]
+fn the_boot_screen_is_one_the_firmware_has() {
+    let _none = no_receiver();
+    let (rec, ex) = (record_of(&Settings::DEFAULT), Extras::new());
+    let i = item(&rec, &ex, "0 7 3 3");
+    assert_eq!((i.value.as_str(), i.choices.join("/")), ("Logo", "Logo/Owner card".into()));
+    let card = set(&rec, &ex, "0 7 3 3", "Owner card").unwrap().0;
+    assert_eq!((settings_of(&card).boot_card, settings_of(&set(&card, &ex, "0 7 3 3", "Logo").unwrap().0).boot_card), (1, 0));
+    assert!(set(&rec, &ex, "0 7 3 3", "Picture").is_err());
+    assert_eq!(item(&rec, &ex, "0 7 3 4").note, "not built yet");
+}
+
+/// A firmware that says it has a boot picture has Boot screen's Picture and its time; one without has them greyed again.
+#[test]
+fn a_boot_picture_opens_its_settings() {
+    let _alone = GPS.write().unwrap_or_else(|e| e.into_inner());
+    let (rec, ex) = (record_of(&Settings::DEFAULT), Extras::new());
+    let shown = || ["0 7 3 3", "0 7 3 4"].map(|id| item(&rec, &ex, id)).map(|i| (i.kind, i.note, i.choices.join("/")));
+    let without = shown();
+    rt880_picture(true);
+    assert_eq!(shown(), ["Logo/Owner card/Picture", "2.5 s/5 s/10 s"].map(|c| (Kind::Pick, String::new(), c.to_string())));
+    let on = set(&set(&rec, &ex, "0 7 3 4", "5 s").unwrap().0, &ex, "0 7 3 3", "Picture").unwrap().0;
+    assert_eq!((settings_of(&on).boot_card, settings_of(&on).picture_time), (2, 1));
+    rt880_picture(false);
+    assert_eq!(shown(), without);
+    // (Picture from a file or another radio: shown, and left only for what this one has)
+    assert_eq!(settings_of(&set(&on, &ex, "0 7 3 3", "Logo").unwrap().0).boot_card, 0);
 }
 
 /// What it lacks is shown read only with the reason, ACARS's page too, and refused; the
@@ -219,7 +267,7 @@ fn a_receiver_opens_smart_beacons() {
 fn a_value_it_does_not_take_is_kept() {
     let _none = no_receiver();
     let ex = Extras::new();
-    for (stored, want) in [(3, "30 s, 60 s, 90 s, 120 s, 180 s"), (2, "30 s, 60 s, 120 s, 180 s"), (20, "30 s, 60 s, 120 s, 180 s, 600 s")] {
+    for (stored, want) in [(8, "30 s, 60 s, 90 s, 120 s, 150 s, 180 s, 240 s"), (3, "30 s, 60 s, 90 s, 120 s, 150 s, 180 s"), (20, "30 s, 60 s, 90 s, 120 s, 150 s, 180 s, 600 s")] {
         let rec = record_of(&Settings { tx_timeout: stored, ..Settings::DEFAULT });
         assert_eq!(item(&rec, &ex, "0 8 1").choices.join(", "), want);
         assert_eq!(settings_of(&set(&rec, &ex, "0 8 1", "120 s").unwrap().0).tx_timeout, 4);

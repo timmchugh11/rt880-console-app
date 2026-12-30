@@ -16,7 +16,7 @@
   import { toneWord, type Tune } from "../../tune";
   import { MODE_FM, MODE_NFM } from "../../sitedata";
   import { gridCluster } from "../../cluster";
-  import { ATTRIBUTION, loadLeaflet, NO_TILES, TILES, type LatLng, type LCircle, type Leaflet, type LGroup, type LMap, type LMarker } from "../../leaflet";
+  import { ATTRIBUTION, loadLeaflet, NO_TILES, TILE_REFERRER, TILES, type LatLng, type LCircle, type Leaflet, type LGroup, type LMap, type LMarker } from "../../leaflet";
   import DataCredits from "./DataCredits.svelte";
   import AddBar from "./AddBar.svelte";
 
@@ -128,7 +128,7 @@
       .then((l) => {
         if (gone) return;
         const m = l.map(el, { worldCopyJump: true, zoomSnap: 0.5 }).setView([50, -100], 3);
-        if (!NO_TILES) l.tileLayer(TILES, { maxZoom: 18, attribution: ATTRIBUTION }).addTo(m);
+        if (!NO_TILES) l.tileLayer(TILES, { maxZoom: 18, attribution: ATTRIBUTION, referrerPolicy: TILE_REFERRER }).addTo(m);
         markers = l.layerGroup().addTo(m);
         m.on("zoomend", () => (zoom = m.getZoom()));
         m.on("move", () => moved++);

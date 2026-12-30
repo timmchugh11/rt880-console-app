@@ -1,4 +1,4 @@
-RT880 Console is Ferrite Console 0.9.18 changed by timmchugh11 (2026); the changes are under the same licence. Everything below is Ferrite Console's own licence file, as it was.
+RT880 Console is Ferrite Console 0.9.20 changed by timmchugh11 (2026); the changes are under the same licence. Everything below is Ferrite Console's own licence file, as it was.
 
 Required Notice: Copyright 2026 Alex Harvey (https://ferritefw.dev)
 

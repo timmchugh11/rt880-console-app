@@ -723,6 +723,12 @@ pub fn rt880_gps(there: bool) {
     settings::rt880_gps(there)
 }
 
+/// Whether this RT-880's firmware has a boot picture (`settings::rt880_picture`).
+#[wasm_bindgen]
+pub fn rt880_picture(there: bool) {
+    settings::rt880_picture(there)
+}
+
 /// The record and the terminal-backed values (`ex`, JSON) as the menu shows them (`settings::View` as JSON).
 #[wasm_bindgen]
 pub fn settings_view(record: &[u8], ex: &str) -> Result<String, JsError> {
@@ -2066,16 +2072,17 @@ impl Rt880Part {
     pub fn fonts(bin: &[u8], places: &[u32]) -> Result<Rt880Part, JsError> {
         let part = rt880boot::fonts(bin);
         let &[at, room, known] = places else { return Err(JsError::new("one place for the fonts")) };
-        rt880boot::font_writes(part, at, room, known == 1).map(|w| Rt880Part(part.to_vec(), w)).map_err(|e| JsError::new(&e))
+        rt880boot::font_writes(bin, at, room, known == 1).map(|w| Rt880Part(part.to_vec(), w)).map_err(|e| JsError::new(&e))
     }
     pub fn pages(bin: &[u8], places: &[u32]) -> Result<Rt880Part, JsError> {
-        let places: Vec<_> = places.chunks_exact(3).map(|p| (p[0], p[1], p[2] == 1)).collect();
+        let places: Vec<_> = places.as_chunks::<3>().0.iter().map(|&[at, room, known]| (at, room, known == 1)).collect();
         rt880boot::pages_writes(bin, &places).map(|w| Rt880Part(rt880boot::pages(bin).to_vec(), w)).map_err(|e| JsError::new(&e))
     }
     /// The part's first bytes (its header, or its table): a radio that has the same has this part.
     pub fn head(&self, n: usize) -> Vec<u8> {
         self.0[..n.min(self.0.len())].to_vec()
     }
+    #[allow(clippy::len_without_is_empty)]
     pub fn len(&self) -> usize {
         self.1.len()
     }

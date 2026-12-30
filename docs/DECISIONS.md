@@ -1,6 +1,6 @@
 # Decisions
 
-Ferrite Console's own, by Alex Harvey, as they were at 0.9.18. Kept because the code's comments lean on them. Some concern radios, pages and servers this app hasn't got.
+Ferrite Console's own, by Alex Harvey, as they were at 0.9.20. Kept because the code's comments lean on them. Some concern radios, pages and servers this app hasn't got.
 
 ## Architecture
 

@@ -9,7 +9,7 @@
   import { degrees, SOURCE_WORDS, waypoints } from "../lists.svelte";
   import { canLocate, here as computerHere } from "../here";
   import { radio } from "../radio.svelte";
-  import { ATTRIBUTION, loadLeaflet, TILES, type Leaflet, type LLayer, type LMap, type LMarker } from "../leaflet";
+  import { ATTRIBUTION, loadLeaflet, TILE_REFERRER, TILES, type Leaflet, type LLayer, type LMap, type LMarker } from "../leaflet";
   import { route } from "../route.svelte";
 
   let el: HTMLDivElement;
@@ -55,7 +55,7 @@
       .then((l) => {
         if (gone) return;
         map = l.map(el, { worldCopyJump: true }).setView([45.42, -75.69], 9);
-        l.tileLayer(TILES, { maxZoom: 18, attribution: ATTRIBUTION }).addTo(map);
+        l.tileLayer(TILES, { maxZoom: 18, attribution: ATTRIBUTION, referrerPolicy: TILE_REFERRER }).addTo(map);
         // Decision 396: a right-click adds a waypoint there, on top (unwritten until Write, as APRS › Waypoints)
         map.on("contextmenu", (e) => {
           if (!e.latlng || waypoints.items.length >= waypoints.max || !radio.has("waypoints")) return;

@@ -1,24 +1,24 @@
-From 3ca72a7b0c2ff3cdbfc9e4eeda49a64cc44ae813 Mon Sep 17 00:00:00 2001
+From 5c27e0b8ed195836a068b9039fa65a23644a50e6 Mon Sep 17 00:00:00 2001
 From: timmchugh11 <timmchugh11@users.noreply.github.com>
-Date: Sat, 26 Dec 2026 01:35:59 +0000
+Date: Fri, 25 Dec 2026 17:22:38 +0000
 Subject: [PATCH] The RT-880 as a radio a build can be for (radio-rt880), and
  what it lacks
 
 ---
  crates/ferrite-app/Cargo.toml            |   1 +
  crates/ferrite-app/src/aprs.rs           |   2 +-
- crates/ferrite-app/src/lacks.rs          | 165 +++++++++++++++++++++++
+ crates/ferrite-app/src/lacks.rs          | 193 +++++++++++++++++++++++
  crates/ferrite-app/src/lib.rs            |   1 +
- crates/ferrite-app/src/screens/groups.rs |  17 ++-
+ crates/ferrite-app/src/screens/groups.rs |  19 ++-
  crates/ferrite-core/Cargo.toml           |   1 +
  crates/ferrite-core/src/chipid.rs        |   2 +-
- crates/ferrite-core/src/model.rs         |  40 ++++--
+ crates/ferrite-core/src/model.rs         |  40 +++--
  crates/ferrite-ui/Cargo.toml             |   1 +
- 9 files changed, 214 insertions(+), 16 deletions(-)
+ 9 files changed, 243 insertions(+), 17 deletions(-)
  create mode 100644 crates/ferrite-app/src/lacks.rs
 
 diff --git a/crates/ferrite-app/Cargo.toml b/crates/ferrite-app/Cargo.toml
-index f9b1cdc3..9845a26b 100644
+index 55a7b0bf..d5bb4e1c 100644
 --- a/crates/ferrite-app/Cargo.toml
 +++ b/crates/ferrite-app/Cargo.toml
 @@ -28,6 +28,7 @@ line-cmds = []
@@ -30,10 +30,10 @@ index f9b1cdc3..9845a26b 100644
  cat = ["ferrite-core/cat"]
  # The dual-mode Bluetooth audio module (the RM-08's): its Link status row and the terminal's `bt`.
 diff --git a/crates/ferrite-app/src/aprs.rs b/crates/ferrite-app/src/aprs.rs
-index 1d8da1cc..5c8b8831 100644
+index 49a09c2a..7efe70a9 100644
 --- a/crates/ferrite-app/src/aprs.rs
 +++ b/crates/ferrite-app/src/aprs.rs
-@@ -1090,7 +1090,7 @@ impl App {
+@@ -1105,7 +1105,7 @@ impl App {
      /// 0 5 6 1 by the knob.
      pub(crate) fn step_beacon(&mut self, d: i32) {
          let at = if self.aprs.smart() { DROPPED } else { self.aprs.mode() as usize };
@@ -44,10 +44,10 @@ index 1d8da1cc..5c8b8831 100644
          while self.set.aprs_select() == 1 && i < TIMED {
 diff --git a/crates/ferrite-app/src/lacks.rs b/crates/ferrite-app/src/lacks.rs
 new file mode 100644
-index 00000000..30b94b9d
+index 00000000..00adb755
 --- /dev/null
 +++ b/crates/ferrite-app/src/lacks.rs
-@@ -0,0 +1,165 @@
+@@ -0,0 +1,193 @@
 +//! What a radio lacks of the settings menu (UI-RULES.md 2 and 13): a row it can't use keeps its number, greyed with
 +//! why, and a setting it takes fewer values for steps through those alone. In one table by radio ([`MODEL`]), for one
 +//! that lacks much of it: the RT-880, whose own firmware greys the same rows in the same words. The RT-950 Pro and the
@@ -70,16 +70,15 @@ index 00000000..30b94b9d
 +    ),
 +    (
 +        "not on the RT-880",
-+        &[&[3, 7], &[4, 8], &[8, 8, 5], &[9, 9]],
++        &[&[3, 7], &[8, 8, 5], &[9, 9]],
 +    ),
 +    (
 +        "not built yet",
-+        &[&[5, 9, 5], &[5, 9, 8], &[9, 7, 1]],
++        &[&[5, 9, 5], &[5, 9, 8], &[7, 3, 4], &[9, 7, 1]],
 +    ),
 +    ("the region's", &[&[5, 4]]),
 +    ("always Low here", &[&[5, 6, 3]]),
-+    ("one receiver here", &[&[5, 9, 7]]),
-+    ("always on", &[&[4, 3]]),
++    ("one receiver here", &[&[1, 6], &[5, 9, 7]]),
 +    ("every speed at once", &[&[4, 2, 5]]),
 +    ("US/CA only", &[&[4, 5]]), // there is no SAME anywhere else, and this firmware has none
 +    ("not proven here", &[&[7, 5, 9], &[8, 2]]),
@@ -103,6 +102,22 @@ index 00000000..30b94b9d
 +    GPS.store(there, Relaxed);
 +}
 +
++/// The RT-880's boot picture (0 7 3 3's Picture and 0 7 3 4): only its newer firmware has one, and only the radio can say so
++/// ([`set_picture`]).
++const PICTURE_TIME: &[u8] = &[7, 3, 4];
++const BOOT_SCREEN: &[u8] = &[7, 3, 3];
++static PICTURE: AtomicBool = AtomicBool::new(false);
++
++/// This RT-880's firmware has a boot picture, or not (what it is until it says so). Nothing on any other radio.
++pub fn set_picture(there: bool) {
++    PICTURE.store(there, Relaxed);
++}
++
++/// Whether this radio's firmware has a boot picture.
++pub fn has_picture() -> bool {
++    MODEL.id != 0xF8 || PICTURE.load(Relaxed)
++}
++
 +/// Whether this radio has no GPS receiver: its clock has no GPS choice either.
 +pub fn no_gps() -> bool {
 +    ferrite_core::model::NO_GPS && !GPS.load(Relaxed)
@@ -111,6 +126,9 @@ index 00000000..30b94b9d
 +/// Why this radio lacks the setting at menu path `p`, if it does. (Console shows its rows by this too.)
 +pub fn lacked(p: &[u8]) -> Option<&'static str> {
 +    if MODEL.id == 0xF8 && !no_gps() && WITH_GPS.iter().any(|r| p.starts_with(r)) {
++        return None;
++    }
++    if MODEL.id == 0xF8 && has_picture() && p == PICTURE_TIME {
 +        return None;
 +    }
 +    LACKS.iter().find(|(_, rows)| rows.iter().any(|r| p.starts_with(r))).map(|(why, _)| *why)
@@ -122,13 +140,11 @@ index 00000000..30b94b9d
 +const TAKES: Takes = if MODEL.id == 0xF8 { RT880_TAKES } else { &[] };
 +
 +const RT880_TAKES: Takes = &[
-+    (&[3, 1, 2], &[6, 7, 8, 10, 11, 13]),    // 5, 6.25, 8.33, 12.5, 25, 100 kHz
 +    (&[3, 1, 3], &[5, 10, 20, 50, 100]),     // 0.5, 1, 2, 5, 10 ms
 +    (&[5, 3], &[0, 2]),                      // APRS mode: Off, On (KISS on the radio itself)
 +    (&[5, 6, 1], &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]), // beacons: Smart with a GPS receiver alone ([`step`])
-+    (&[8, 1], &[1, 2, 4, 6]),                // 30, 60, 120, 180 s
-+    (&[8, 5, 3], &[50, 70, 100, 150, 200]),  // ms
-+    (&[8, 5, 5], &[0, 10, 30, 50, 100]),     // 0, 100, 300, 500, 1000 ms
++    (BOOT_SCREEN, &[0, 1]),                  // Logo, Owner card; Picture with a firmware that has one ([`step`])
++    (&[8, 1], &[1, 2, 3, 4, 5, 6]),          // 30 s to 3 min
 +];
 +
 +/// [`step`] for a choice that goes round.
@@ -139,7 +155,7 @@ index 00000000..30b94b9d
 +/// The setting at `p`, at `v`, turned `d` steps where this radio takes only some of its values: the next it takes, from
 +/// one it doesn't too (a file's), stopping at the ends. None where it takes them all.
 +pub(crate) fn step(p: &[u8], v: u8, d: i32) -> Option<u8> {
-+    let (_, takes) = TAKES.iter().find(|(q, _)| *q == p && (no_gps() || p != [5, 6, 1]))?;
++    let (_, takes) = TAKES.iter().find(|(q, _)| *q == p && (no_gps() || p != [5, 6, 1]) && !(has_picture() && p == BOOT_SCREEN))?;
 +    Some((0..d.abs()).fold(v, |v, _| {
 +        let next = if d > 0 { takes.iter().find(|t| **t > v) } else { takes.iter().rev().find(|t| **t < v) };
 +        *next.unwrap_or(&v)
@@ -167,7 +183,7 @@ index 00000000..30b94b9d
 +    }
 +
 +    /// The RT-880's rows are greyed with their reason and the knob steps through what it takes, from a value it doesn't
-+    /// (90 s) to the next it does; its clock has no GPS choice. No other radio has a table.
++    /// (4 min) to the next it does; its clock has no GPS choice. No other radio has a table.
 +    #[test]
 +    fn rows_greyed_and_steps_by_radio() {
 +        let mut app = App::new(crate::tests::set(), crate::tests::alert());
@@ -193,12 +209,24 @@ index 00000000..30b94b9d
 +        assert_eq!(clocks, std::vec![(0, false), (1, true), (1, false), (0, true)]);
 +        assert_eq!(step(&[5, 6, 1], 9, 1), None, "Smart beacons after the longest interval");
 +        set_gps(false);
-+        assert_eq!((grey(&app), step(&[5, 6, 1], 9, 1)), (without, Some(9)));
++        assert_eq!((grey(&app), step(&[5, 6, 1], 9, 1)), (without.clone(), Some(9)));
++        // and a firmware with a boot picture: its time, once Boot screen is at Picture, and that choice; nothing else
++        let mut boots = |app: &mut App| -> std::vec::Vec<u8> {
++            app.settings_mut().boot_card = 0;
++            app.has_picture = true;
++            (0..3).map(|_| (groups::change(app, BOOT_SCREEN, 1), app.settings().boot_card).1).collect()
++        };
++        assert_eq!((boots(&mut app), lacked(PICTURE_TIME)), (std::vec![1, 0, 1], Some("not built yet")));
++        set_picture(true);
++        assert_eq!((boots(&mut app), lacked(PICTURE_TIME)), (std::vec![1, 2, 0], None));
++        assert_eq!((groups::greyed(&app, PICTURE_TIME), groups::greyed_on_menu(&app, PICTURE_TIME)), (None, Some("Picture off")));
++        assert_eq!(without.len(), grey(&app).len() + 1, "nothing else changes");
++        set_picture(false);
 +        let mut walk = |from: u8, d: i32| {
 +            app.settings_mut().tx_timeout = from;
 +            (0..3).map(|_| (groups::change(&mut app, &[8, 1], d), app.settings().tx_timeout).1).collect::<std::vec::Vec<u8>>()
 +        };
-+        assert_eq!((walk(1, 1), walk(3, 1), walk(3, -1)), (std::vec![2, 4, 6], std::vec![4, 6, 6], std::vec![2, 1, 1]));
++        assert_eq!((walk(1, 1), walk(5, 1), walk(8, -1)), (std::vec![2, 3, 4], std::vec![6, 6, 6], std::vec![6, 5, 4]));
 +        for (p, takes) in TAKES {
 +            assert!(takes.windows(2).all(|w| step(p, w[0], 1) == Some(w[1]) && step(p, w[1], -1) == Some(w[0])));
 +        }
@@ -215,7 +243,7 @@ index 00000000..30b94b9d
 +}
 \ No newline at end of file
 diff --git a/crates/ferrite-app/src/lib.rs b/crates/ferrite-app/src/lib.rs
-index b980c2cd..93436e69 100644
+index fcbaf607..5ac806a5 100644
 --- a/crates/ferrite-app/src/lib.rs
 +++ b/crates/ferrite-app/src/lib.rs
 @@ -49,6 +49,7 @@ pub mod drive;
@@ -227,7 +255,7 @@ index b980c2cd..93436e69 100644
  pub mod local;
  pub mod lpm;
 diff --git a/crates/ferrite-app/src/screens/groups.rs b/crates/ferrite-app/src/screens/groups.rs
-index 034d899f..55fffd94 100644
+index 5a19fd75..518bb6af 100644
 --- a/crates/ferrite-app/src/screens/groups.rs
 +++ b/crates/ferrite-app/src/screens/groups.rs
 @@ -17,6 +17,7 @@ use crate::aprs::AprsCfg;
@@ -238,7 +266,7 @@ index 034d899f..55fffd94 100644
  use crate::settings::*;
  use crate::slot::Item;
  use crate::{App, Screen, MENU_TIMEOUT_MS};
-@@ -506,6 +507,9 @@ pub(crate) const DRY_ONLY_WHY: &str = "always on";
+@@ -507,6 +508,9 @@ pub(crate) const DRY_ONLY_WHY: &str = "always on";
  
  /// Why an item can't be used here, if it can't (MENU-14).
  pub(crate) fn greyed(app: &App, p: &[u8]) -> Option<&'static str> {
@@ -248,7 +276,7 @@ index 034d899f..55fffd94 100644
      match p {
          [4, 5, ..] if !app.set.wx_region() => Some("US/CA only"), // WX-3
          [5, 6, 1] if app.kiss_holds_aprs().is_some() => app.kiss_holds_aprs(), // KISS-10, LINK-83 (0 5 3 stays open)
-@@ -1207,10 +1211,10 @@ pub(crate) fn wired(app: &App, dev: &Device, p: &[u8], b: &mut Buf<24>) -> Optio
+@@ -1233,10 +1237,10 @@ pub(crate) fn wired(app: &App, dev: &Device, p: &[u8], b: &mut Buf<24>) -> Optio
          }
          [6, 6] => {
              pick(b, &CLOCKS, s.clock);
@@ -261,7 +289,7 @@ index 034d899f..55fffd94 100644
          }
          [7, 3, 2] => {
              b.set(POWER_ON.at(s.pon as usize % POWER_ON.len()).as_bytes());
-@@ -1475,6 +1479,7 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
+@@ -1504,6 +1508,7 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
              let i = ORDER.iter().position(|&m| m == s.lpm).unwrap_or(0) as u8;
              app.set_lpm_mode(ORDER[cycle(i, d, LPM_MODES.len()) as usize]);
          }
@@ -269,7 +297,7 @@ index 034d899f..55fffd94 100644
          [6, 6] => {
              // 24 h + GPS, 24 h, 12 h + GPS, 12 h
              let v = cycle(s.clock.min(1) * 2 + !s.clock_gps as u8, d, 4);
-@@ -1501,10 +1506,11 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
+@@ -1530,10 +1535,11 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
          [3, 1, 3] => {
              let v = s.scope_dwell.clamp(1, 100) as i32;
              let step = if v + d > 10 && v >= 10 { 10 } else { 1 };
@@ -283,7 +311,16 @@ index 034d899f..55fffd94 100644
              app.set_aprs_select(v); // APRS-29.2
          }
          [5, 8] => {
-@@ -1570,7 +1576,8 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
+@@ -1569,7 +1575,7 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
+         }
+         // BOOT-20.2: Picture only while one is stored
+         [7, 3, 3] => {
+-            let v = cycle(s.boot_card, d, BOOT_SCREENS.len());
++            let v = crate::lacks::turn(p, s.boot_card, d).unwrap_or_else(|| cycle(s.boot_card, d, BOOT_SCREENS.len()));
+             s.boot_card = if v == BOOT_PICTURE && !app.has_picture { cycle(v, d.signum(), BOOT_SCREENS.len()) } else { v };
+         }
+         [7, 4, 2] => *s.brightness_mut() = (s.brightness() as i32 + d).clamp(1, 10) as u8, // DISP-16, DISP-23
+@@ -1604,7 +1610,8 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
                  Kind::Names(l) => cycle(v, d, l.len()),
                  Kind::Stops(l) => (v as i32 + d).clamp(0, l.len() as i32 - 1) as u8,
                  Kind::Round(n, _) => cycle(v, d, n as usize),
@@ -319,7 +356,7 @@ index 9d543e88..75aadfa3 100644
          }
          assert_eq!(mcu_name(0x7005_0353), Some("AT32F407AVGT7"));
 diff --git a/crates/ferrite-core/src/model.rs b/crates/ferrite-core/src/model.rs
-index 9faba95b..dd72c372 100644
+index 4cf122d9..297c6130 100644
 --- a/crates/ferrite-core/src/model.rs
 +++ b/crates/ferrite-core/src/model.rs
 @@ -1,9 +1,10 @@
@@ -381,7 +418,7 @@ index 9faba95b..dd72c372 100644
  // The app starts inside the flash, which ends on a 64 KB boundary at most at 1 MB.
  const _: () = assert!(MODEL.app_base < MODEL.flash_end && MODEL.flash_end <= 0x0810_0000 && MODEL.flash_end & 0xFFFF == 0);
  
-@@ -129,6 +147,9 @@ pub const MIC_ON_UART4: bool = MODEL.id == 2;
+@@ -143,6 +161,9 @@ pub const fn knob_step(decoded: i8) -> i8 {
  /// against the lead's RF pick-up. A constant, so the check folds away.
  pub const CABLE_KEYS: bool = MODEL.id == 2;
  
@@ -391,7 +428,7 @@ index 9faba95b..dd72c372 100644
  /// The screen light is on or off, never dimmed (DISP-16 on the RM-08, decided Dec 9, 2026): its PWM, at any duty
  /// short of full, is heard as noise in the RM-08's receiver. Stock V0.14 only ever switches PC6 (0x08018614). Full
  /// on is a steady pin (no edges), so the light is full or dark, and 0 7 4 2 (Brightness) is greyed.
-@@ -210,10 +231,11 @@ mod tests {
+@@ -234,10 +255,11 @@ mod tests {
          assert_eq!(MODEL.tag[12..], [0; 4]);
      }
  

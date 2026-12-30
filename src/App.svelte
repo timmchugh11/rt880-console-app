@@ -50,6 +50,7 @@
   import AprsWaypoints from "./lib/pages/AprsWaypoints.svelte";
   import DtmfMemories from "./lib/pages/DtmfMemories.svelte";
   import Satellites from "./lib/pages/Satellites.svelte";
+  import BootPicture from "./lib/pages/BootPicture.svelte";
   import Pictures from "./lib/pages/Pictures.svelte";
   import Pager from "./lib/pages/Pager.svelte";
   import PagerNames from "./lib/pages/PagerNames.svelte";
@@ -76,6 +77,7 @@
       tabs: [
         { id: "settings", name: "Settings" },
         { id: "settings-dtmf", name: "DTMF memories" },
+        { id: "settings-boot", name: "Boot picture" },
       ],
     },
     {
@@ -308,6 +310,8 @@
         <AprsWaypoints />
       {:else if page === "settings-dtmf"}
         <DtmfMemories />
+      {:else if page === "settings-boot"}
+        <BootPicture />
       {:else if page === "satellites"}
         <Satellites />
       {:else if OTHER_RADIOS && page === "sstv"}

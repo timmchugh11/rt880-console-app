@@ -1,12 +1,15 @@
 // Leaflet for Console's maps, bundled (Alex, Oct 30, 2026: works offline and in the desktop app), in its own chunk
 // that loads the first time a map opens. Tiles come from the server the build was given (edition.ts, TILES_URL): none by
 // default. OpenStreetMap's own (attributed on the map) only within its tile policy: docs/DATA-SERVICES.md.
-import { TILES_URL } from "./edition";
+import { TILES_URL } from "./edition.ts";
 
 export const TILES = TILES_URL;
 /** No server given; or opened from disk (the single-file build): OpenStreetMap's tile policy refuses pages with no
  * Referer. The map goes without its background there (markers, the circle and picks still work). */
 export const NO_TILES = !TILES || (typeof location !== "undefined" && location.protocol === "file:");
+/** What a tile request says of the page asking: its site alone. OpenStreetMap refuses one that says nothing, and a server may give the page
+ * `Referrer-Policy: no-referrer`; a tile's own goes before the page's. */
+export const TILE_REFERRER = "strict-origin";
 export const ATTRIBUTION = TILES_URL ? '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' : "";
 
 // The parts of Leaflet Console's maps use (APRS › Map, the Add channels "near me" map).

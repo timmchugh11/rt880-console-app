@@ -146,6 +146,8 @@ class Radio {
       this.there();
       this.reads++;
       assert.ok(n >= 1 && n <= 232);
+      // (any place can be read, not written: v0.106's fonts are looked for there, rt880block.ts; none here)
+      if (a === 0x3a3000) return new Uint8Array(n).fill(0xff);
       const [mem, i] = this.area(a, n);
       return new Uint8Array(mem.subarray(i, i + n));
     },
@@ -399,7 +401,8 @@ test("a blank place is known by its CRC, a sector a question; a firmware without
     await U.lookParts();
     await U.installParts();
     areas(f);
-    assert.deepEqual([r.crcs, r.reads], [7 + 33, 2 + (crc ? 0 : 40 * 18)], "7 sectors of the fonts' place and 33 of the pages'");
+    // (and each look at the radio, two of them, asks whether the voice prompts are there)
+    assert.deepEqual([r.crcs, r.reads], [7 + 33 + 2, 2 + 4 + (crc ? 0 : 40 * 18 + 2)], "7 sectors of the fonts' place and 33 of the pages'");
   }
 });
 

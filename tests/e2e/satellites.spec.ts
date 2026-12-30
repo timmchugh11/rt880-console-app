@@ -332,7 +332,7 @@ test("console#259: a radio's satellites this computer doesn't know stay on it, a
   // Another computer: none of the picks or own satellites, two days on, with a newer list.
   body = file("2026-11-01", 1);
   await page.clock.setSystemTime(Date.now() + 2 * day * 1000);
-  await page.evaluate(() => ["satsPicks", "satsCustom", "satsOpened", "satsDropped"].forEach((k) => localStorage.removeItem(k)));
+  await page.evaluate(() => ["satsPicks", "satsCustom", "satsOpened", "satsDropped"].forEach((k) => localStorage.removeItem(`rt880-console-${k}`)));
   await page.goto("about:blank");
   await openConsole(page, "satellites");
   await ready(page);

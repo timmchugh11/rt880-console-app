@@ -11,7 +11,7 @@ It is Ferrite Console: Svelte 5 (Vite) over a Rust core compiled to WebAssembly,
 | Node | 22.18 or later (`.node-version`: what it is built with) |
 | Rust | through rustup; `rust-toolchain.toml` picks the version and adds wasm32 |
 | wasm-bindgen | 0.2.129 exactly: `cargo install wasm-bindgen-cli --version 0.2.129 --locked`, or its release's binary on the PATH |
-| Ferrite | its commit 311d29e2 (main, 312 commits after v0.9.18) with the RT-880's patch, in `../ferrite`: `node tools/setup-ferrite.mjs` |
+| Ferrite | v0.9.20 (commit a6859551) with the RT-880's patch, in `../ferrite`: `node tools/setup-ferrite.mjs` |
 | Python 3 | only for `tools/thirdparty.py` |
 | A linker for this computer, for the tests and the desktop app | Linux: `gcc`; macOS: Xcode's command line tools; Windows: the row below, or MSYS2 with Rust's GNU host |
 | The desktop app | [Tauri's own list](https://v2.tauri.app/start/prerequisites/) for your system. Windows: Visual Studio's Build Tools with "Desktop development with C++" and Rust's `x86_64-pc-windows-msvc` host |
@@ -53,7 +53,7 @@ The desktop shell has its own (`cargo test -p rt880-console`). On Windows that t
 
 The unit tests load the RT-950 Pro's and the RM-08's cores too: Ferrite's own tests are kept, so that a change here can't break what they cover. Outside Vite, and with `VITE_OTHER_RADIOS=1`, the app is Ferrite Console's again with all its radios. That is for tests only.
 
-`npm run e2e` is Ferrite's own end-to-end suite (Playwright, its simulator, the bridge in `tools/bridge.py`), for its radios, not the RT-880. `tests/radio/` drives a real RT-950 Pro on Ferrite's bench: never run it with an RT-880 on the cable. Neither was run for this app.
+`npm run e2e` is Ferrite's own end-to-end suite (Playwright, its simulator, the bridge in `tools/bridge.py`), for its radios, not the RT-880; about ten of its tests are known to fail here: those of the RM-08's install, because Ferrite's firmware isn't in this repository, two of the welcome, one that compares this app's version with Ferrite's, and two updates through a panel and over USB. It needs a current Chrome: in an older Chromium four of the dialogs' tests fail too. `tests/radio/` drives a real RT-950 Pro on Ferrite's bench: never run it with an RT-880 on the cable.
 
 ## Layout
 
@@ -67,6 +67,6 @@ The unit tests load the RT-950 Pro's and the RM-08's cores too: Ferrite's own te
 | `patches/` | What the RT-880 needs of Ferrite's crates |
 | `public/data/` | The built-in channel sets ([tools/library/README.md](tools/library/README.md)) |
 | `scripts/`, `tools/` | The builds' own scripts; the bridge and the made-up radios of Ferrite's tests |
-| `docs/DECISIONS.md` | Ferrite Console's design decisions, as they were at 0.9.18 |
+| `docs/DECISIONS.md` | Ferrite Console's design decisions, as they were at 0.9.20 |
 
 Ferrite's code for its other radios is still here, untouched where it could be, and out of the build: `vite.config.js`, `oneRadio`. Numbers like LINK-24 or "decision 385" in comments are Ferrite's own, from its manual and decision log.

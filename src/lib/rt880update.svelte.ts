@@ -17,18 +17,22 @@
 //   They can go by themselves too (a try that failed, a radio that says it has none).
 // - Pages: a firmware from v0.89 keeps some of its screens there as well. They come after the fonts in the file, and go in
 //   the same way after them (rt880pages.ts), to one place or, when that is full, two; both are looked at before either is written.
+// - From v0.106 on both are in one block, most of it the stock firmware's voice prompts (rt880block.ts). These are overwritten without
+//   another question, as the page says so before the install (`overwritesVoice`); any other data there is asked about as ever.
 import { debugLog } from "./debuglog";
 import { loadCore, P, Rt880Part, Rt880Update, rt880Check, rt880Timing, statusText, type Rt880Check } from "./core";
 import { TimeoutError } from "./link";
 import { radio } from "./radio.svelte";
-import { copyOf, FONTS, hasPart, Taken, taken, writePart, type Part, type PartState, type Place } from "./rt880fonts";
+import { copyOf, FONTS, hasPart, SECTOR, Taken, taken, writePart, type Part, type PartState, type Place } from "./rt880fonts";
 import { PAGES } from "./rt880pages";
+import { inVoice } from "./rt880block";
+import { putBack, readCopy, VOICE_SECTORS, voiceThere } from "./rt880voice";
 import { stamp } from "./channels.svelte";
 import { saveAs, type SaveResult } from "./download";
 import { POWER, Rt880Boot, waitQuiet, type BytePipe } from "./rt880send";
 import { sleep, type Transport } from "./transport/types";
 
-export type Rt880Stage = "pick" | "ready" | "rebooting" | "waiting" | "erasing" | "sending" | "restarting" | Part["kind"] | "copying" | "done" | "failed";
+export type Rt880Stage = "pick" | "ready" | "rebooting" | "waiting" | "erasing" | "sending" | "restarting" | Part["kind"] | "copying" | "putting" | "asking" | "done" | "failed";
 
 /** In the order they go in. */
 const PARTS = [FONTS, PAGES];
@@ -106,6 +110,10 @@ class Rt880Updater {
    *  before a copy is saved (`copied`: how that went) and the owner says so. */
   old = $state<{ at: number[]; these: string[] } | null>(null);
   copied = $state<Exclude<SaveResult, { status: "cancelled" }> | null>(null);
+  /** The connected radio still has the stock firmware's voice prompts, where the newer versions' fonts and screens go; null: not known. */
+  voice = $state<boolean | null>(null);
+  /** A copy of them was saved from this radio: they aren't asked about any more. */
+  voiceCopied = $state<Exclude<SaveResult, { status: "cancelled" }> | null>(null);
   private t: Transport | null = null;
   private bytes: Uint8Array | null = null;
   private stopping = false;
@@ -113,7 +121,7 @@ class Rt880Updater {
   private power = false;
 
   get running(): boolean {
-    return ["rebooting", "waiting", "erasing", "sending", "restarting", "fonts", "pages", "copying"].includes(this.stage);
+    return ["rebooting", "waiting", "erasing", "sending", "restarting", "fonts", "pages", "copying", "putting"].includes(this.stage);
   }
   /** A file that passed its checks (and, when it isn't rt880-ui's, confirmed). */
   get canSend(): boolean {
@@ -138,6 +146,10 @@ class Rt880Updater {
   /** The radio lacks it, and the picked file's is the one it wants. */
   fits(p: Part): boolean {
     return this.lacks(p) && this.canSend && this.inFile(p) === this.radioHas[p.kind]!.build;
+  }
+  /** The picked file's fonts and screens go where the stock firmware has its voice prompts; false once the connected radio has none there. */
+  get overwritesVoice(): boolean {
+    return !!this.check?.voice_prompts && !this.check.problems.length && this.voice !== false;
   }
   get canParts(): boolean {
     return !this.running && PARTS.some((p) => this.fits(p));
@@ -166,7 +178,8 @@ class Rt880Updater {
     }
     const has: typeof this.radioHas = {};
     for (const p of PARTS) has[p.kind] = await p.ask(link).catch(() => null);
-    if (!this.running && radio.connectedLink === link) this.radioHas = has;
+    const voice = await voiceThere(link).catch(() => null);
+    if (!this.running && radio.connectedLink === link) [this.radioHas, this.voice] = [has, voice];
   }
 
   /** The picked file's fonts and pages alone, what the radio lacks of them: the firmware stays as it is. */
@@ -176,24 +189,82 @@ class Rt880Updater {
 
   /** Saves what is there already (`old`) as a file. Straight from the click: the browser's save dialog needs that. */
   async saveOld() {
-    const [old, link] = [this.old, radio.connectedLink];
-    if (this.running || !old || !link) return;
+    if (!this.old) return;
+    // of the voice prompts always all: a boot picture goes over some too, later
+    const voice = this.old.at.some(inVoice);
+    const r = await this.save("rt880-old-data", voice ? [...this.old.at.filter((a) => !inVoice(a)), ...VOICE_SECTORS].sort((a, b) => a - b) : this.old.at);
+    if (!r) return;
+    this.copied = r;
+    if (voice) this.voiceCopied = r;
+  }
+
+  /** The same of the stock firmware's voice prompts, before an install that goes over them. */
+  async saveVoice() {
+    if (this.voice) this.voiceCopied = (await this.save("rt880-voice-prompts", VOICE_SECTORS)) ?? this.voiceCopied;
+  }
+
+  /** Those sectors as a file; null: closed, or it couldn't be (`error`), or the radio went away. */
+  private async save(name: string, at: number[]): Promise<typeof this.copied> {
+    const link = radio.connectedLink;
+    if (this.running || !link) return null;
     const [stage, message] = [this.stage, this.message];
     let why = "";
+    let got: typeof this.copied = null;
     try {
-      const r = await saveAs(`rt880-old-data-${stamp()}.json`, () => {
+      const r = await saveAs(`${name}-${stamp()}.json`, () => {
         this.stage = "copying";
-        return copyOf(link, old.at, (d, n) => {
+        return copyOf(link, at, (d, n) => {
           [this.done, this.total] = [d, n];
           this.message = `Reading it from the radio: block ${d} of ${n}`;
         });
       });
-      if (r.status !== "cancelled" && radio.connectedLink === link) this.copied = r;
+      if (r.status !== "cancelled" && radio.connectedLink === link) got = r;
     } catch (e) {
       why = `The copy couldn't be saved (${(e as Error)?.message ?? String(e)}). Nothing was changed on the radio.`;
     }
     [this.stage, this.message] = [stage, message];
     if (why) this.error = why;
+    return got;
+  }
+
+  /** A saved copy back where it was, through the firmware that runs: before going back to the stock one, whose voice prompts it has. */
+  async putBack(f: File) {
+    if (this.running) return;
+    this.error = this.message = "";
+    this.old = this.copied = null;
+    let got: ReturnType<typeof radio.takeForUpdate> = null;
+    let begun = false;
+    try {
+      const copy = readCopy(await f.text());
+      if (!(got = radio.takeForUpdate())) throw new Error("connect the radio over the cable first");
+      const { t, link } = got;
+      this.stage = "putting";
+      this.done = this.total = 0;
+      this.message = "Comparing the copy with the radio…";
+      const n = await putBack(
+        link,
+        copy,
+        () => (begun = true),
+        (d, all) => {
+          [this.done, this.total] = [d, all];
+          this.message = `Putting it back: ${d} of ${all}`;
+        },
+        () => {
+          if (!radio.holds(t)) throw new Error("the cable went away");
+        },
+      );
+      this.stage = "done";
+      this.message = n
+        ? "Done: the copy is back on the radio, and checked. This firmware's fonts and some of its screens were there, so they are missing now, and so is a boot picture. The stock firmware can go in next: First install and Recover, below."
+        : "The radio has all of it already: nothing was written.";
+    } catch (e) {
+      this.stage = "failed";
+      this.message = "";
+      this.error = `The copy wasn't put back: ${(e as Error)?.message ?? String(e)}. ${begun ? "Do it again before the stock firmware goes in." : "Nothing was changed on the radio."}`;
+    }
+    debugLog(`rt880 update: a copy put back: ${this.message} ${this.error}`);
+    if (got) await radio.handBack(got.t).catch(() => {});
+    await this.lookParts();
   }
 
   /** With the copy saved, the owner says that it may go: those parts go in, over exactly what was copied. */
@@ -205,6 +276,8 @@ class Rt880Updater {
   forget() {
     this.radioHas = {};
     this.old = this.copied = null;
+    this.voice = null;
+    if (!this.running) this.voiceCopied = null; // (an install restarts the radio: the same one, on the cable all along)
   }
 
   async pick(f: File) {
@@ -388,10 +461,12 @@ class Rt880Updater {
         held();
         const full: number[][] = [];
         for (const x of places) full.push(await taken(got!.link, x, held));
-        if (full.flat().some((a) => !may.includes(a))) throw new Taken(full.flat());
-        if (full.some((f) => f.length)) {
-          // all of such a place is erased, as one of ours is
-          places.forEach((x, i) => (x.known ||= full[i].length > 0));
+        const others = full.flat().filter((a) => !(this.voiceCopied && inVoice(a)));
+        if (others.some((a) => !may.includes(a))) throw new Taken(others);
+        // all of such a place is erased, as one of ours is; and one of which only the start is ours
+        const all = places.map((x, i) => !x.known && (full[i].length > 0 || x.blank > x.at + SECTOR));
+        if (all.includes(true)) {
+          places.forEach((x, i) => (x.known ||= all[i]));
           file.free();
           file = cut(p, places);
         }
@@ -414,9 +489,11 @@ class Rt880Updater {
       }
     }
     if (got) await radio.handBack(got.t).catch(() => {});
-    this.stage = bad.length ? "failed" : "done";
-    this.message = [said, good.fonts, good.pages].filter(Boolean).join(" ");
-    if (bad.length) {
+    // the voice prompts alone in the way, as after every first install: a step more, not a failure
+    const asks = bad.length > 0 && bad.every((b) => b.full.length > 0 && b.full.every(inVoice));
+    this.stage = asks ? "asking" : bad.length ? "failed" : "done";
+    this.message = [said, good.fonts, good.pages, asks ? "One more step, below: its fonts and some of its screens aren't in yet." : ""].filter(Boolean).join(" ");
+    if (bad.length && !asks) {
       const each = bad.map(({ p, why, full }) => `${p.these} didn't go in (${why}): ${p.without}${full.length ? ". See below." : " until they do."}`);
       this.error = `The firmware works, but ${each.join(" And ")}`;
       if (bad.some((b) => !b.full.length)) this.error += " Once the radio is connected, press Write what is missing: the firmware isn't installed again.";
@@ -424,7 +501,7 @@ class Rt880Updater {
     debugLog(`rt880 update: fonts and pages: ${good.fonts ?? ""} ${good.pages ?? ""} ${this.error}`);
     await this.lookParts();
     const full = bad.filter((b) => b.full.length);
-    if (full.length && radio.connectedLink) this.old = { at: full.flatMap((b) => b.full), these: full.map((b) => b.p.these) };
+    if (full.length && radio.connectedLink) this.old = { at: [...new Set(full.flatMap((b) => b.full))], these: full.map((b) => b.p.these) };
   }
 
   private async run(waitMs: number, hint: string) {
@@ -512,7 +589,7 @@ export const rt880update = new Rt880Updater();
 // A page closed while the radio is being written asks first: the radio would be left with no firmware (Recover).
 if (typeof window !== "undefined") {
   window.addEventListener("beforeunload", (e) => {
-    if (["rebooting", "erasing", "sending", "restarting", "fonts", "pages"].includes(rt880update.stage)) {
+    if (["rebooting", "erasing", "sending", "restarting", "fonts", "pages", "putting"].includes(rt880update.stage)) {
       e.preventDefault();
       e.returnValue = "";
     }

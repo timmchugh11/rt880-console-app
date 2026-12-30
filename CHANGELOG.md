@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.0 (beta, 2026-12-30)
+
+For firmware v0.109; it still installs v0.96 and works with it.
+
+- **Installs firmware v0.109,** which keeps its fonts and screens in another place of the radio's flash memory. **Older versions of this app refuse that file,** before they change anything.
+- **The stock firmware's voice prompts are in that place.** rt880-ui doesn't use them, but the stock firmware has no voice without them. The app has you save a copy before it writes over them: before the install if rt880-ui is on the radio already, after it if the radio had another firmware. **Keep that file.**
+- **Put a saved copy back…** on the Firmware page writes such a copy back, before you return to the stock firmware. It takes the copies of other data that 0.4.x saved too, where the firmware that runs can write.
+- **Boot picture** (Radio Settings › Boot picture, firmware v0.109): your own picture when the radio switches on. Pick a PNG or JPEG, crop it, write it, read it back or remove it. Then set Boot screen (MENU 0 7 3 3) to Picture.
+- **Ferrite Console 0.9.20:** long channel lists open and edit quickly. The menu numbers are v0.109's: scan's Advanced is 0 1 7 and Airband 8.33 is 0 7 3 5 (on v0.96 0 1 6 and 0 7 3 4).
+- **Closing the Windows program during an install** asks first. 0.4.1 and 0.4.2 said so, but didn't.
+- **Channels opened as the first page** no longer stays blank.
+- To build it, make `../ferrite` again (`node tools/setup-ferrite.mjs`): it is Ferrite 0.9.20 now.
+
+What was tried on a radio, and what wasn't: [docs/RT880.md](docs/RT880.md#firmware).
+
 ## 0.4.2 (beta, 2026-12-26)
 
 A safety fix. For firmware v0.96, as 0.4.0 and 0.4.1; the radio's firmware doesn't change.

@@ -5,14 +5,16 @@
 // the plain font.
 import type { Rt880Part } from "./core";
 import { RadioError, type Link } from "./link";
+import { BLOCK, blockFonts, fontsAt } from "./rt880block";
 import { sleep } from "./transport/types";
 
 /** What the radio says of a part: `good` (whole, and for its own build), the place for it, the build it must be for, and
  *  how many of its first bytes tell it from any other. */
 export type PartState = { good: boolean; at: number; room: number; build: string; head: number };
 /** One of the places a part goes to. `known`: what is there is this firmware's own, of any build; if it isn't, from `blank` on
- *  there must be nothing. `last`: an older version's pages may be there, its way back: not touched before the rest is there and right. */
-export type Place = { at: number; room: number; known: boolean; blank: number; last?: boolean };
+ *  there must be nothing. `last`: an older version's pages may be there, its way back: not touched before the rest is there and right.
+ *  `beside`: another one that has to be free before this one is written (rt880block.ts). */
+export type Place = { at: number; room: number; known: boolean; blank: number; last?: boolean; beside?: Place };
 export type PartLink = Pick<Link, "ask" | "data" | "dataRead" | "dataCrc">;
 export type Part = {
   kind: "fonts" | "pages";
@@ -31,8 +33,9 @@ export type Part = {
 
 /** DATA_READ and DATA_WRITE (LINK-59, LINK-60), and DATA_READ's own op on the RT-880: the state of the fonts. */
 const DATA_READ = 0x61;
-const DATA_WRITE = 0x62;
+export const DATA_WRITE = 0x62;
 const ASK = 0x80;
+const UNKNOWN = 2;
 const BAD_ARG = 3;
 const BUSY = 7;
 /** How long a radio that transmits is waited for, as `Link.data` does for the writes. */
@@ -53,13 +56,13 @@ export class Taken extends Error {
 
 export const PLAIN = "channel names are in the plain font";
 
-/** What the radio answers DATA_READ's own op `op` with, `len` bytes (`each`: any number of times so many); null: a bad argument, so
- *  the firmware has that part built in. */
+/** What the radio answers DATA_READ's own op `op` with, `len` bytes (`each`: any number of times so many); null: a bad argument (or
+ *  it doesn't know that message at all), so the firmware has that part built in, or no such thing. */
 export async function askState(link: PartLink, op: number, len: number, each = false): Promise<Uint8Array | null> {
   const end = performance.now() + BUSY_MS;
   for (;;) {
     const { status, rest } = await link.ask(DATA_READ, new Uint8Array([op]));
-    if (status === BAD_ARG) return null;
+    if (status === BAD_ARG || status === UNKNOWN) return null;
     if (status === 0 && (each ? rest.length % len === 0 : rest.length === len)) return rest;
     if (status !== BUSY) throw new Error(`the radio doesn't say what it has of them (${status})`);
     if (performance.now() > end) throw new Error("the radio is transmitting");
@@ -77,7 +80,7 @@ export const FONTS: Part = {
     return { good: r[0] === 1, at: d.getUint32(1, true), room: d.getUint32(5, true), build: new TextDecoder().decode(r.slice(9)).replace(/\0+$/, ""), head: 32 };
   },
   // the first sector may hold anything: the power went in its erase, or in the first write
-  places: async (link, { at, room }) => [{ at, room, known: new TextDecoder().decode(await link.dataRead(at, 4)) === "FNMF", blank: at + SECTOR }],
+  places: async (link, { at, room }) => [at === BLOCK.fonts ? await blockFonts(link, room) : { at, room, known: await fontsAt(link, at), blank: at + SECTOR }],
   name: "channel-name fonts",
   these: "its channel-name fonts",
   none: "It has no channel-name fonts",
@@ -94,7 +97,7 @@ export async function hasPart(link: PartLink, state: PartState, file: Rt880Part)
 
 /** The sectors with data in them where nothing says that a place is this firmware's own: they aren't erased unasked.
  *  The firmware doesn't look; tools/rt880_flash.py in its repository does the same. */
-export async function taken(link: PartLink, { at, room, known, blank: from }: Place, held: () => void): Promise<number[]> {
+export async function taken(link: PartLink, { at, room, known, blank: from, beside }: Place, held: () => void): Promise<number[]> {
   const full: number[] = [];
   if (known) return full;
   for (let a = from; a < at + room; a += SECTOR) {
@@ -102,8 +105,8 @@ export async function taken(link: PartLink, { at, room, known, blank: from }: Pl
     if (!(await blank(link, a, held))) full.push(a);
   }
   // (what may be in the first one unasked, a write that stopped, is told and copied with the rest)
-  if (full.length && from > at && !(await blank(link, at, held))) full.unshift(at);
-  return full;
+  if (full.length && from === at + SECTOR && !(await blank(link, at, held))) full.unshift(at);
+  return beside ? [...full, ...(await taken(link, beside, held))] : full;
 }
 
 /** What is in those sectors, as the file that is saved before they are erased. */
@@ -121,7 +124,7 @@ export async function copyOf(link: PartLink, at: number[], progress: (done: numb
 
 /** A sector with nothing in it, by its CRC-32 (firmware v0.90 on); an older one doesn't know that question ("bad argument") and
  *  is asked for its bytes, half a second a sector. */
-async function blank(link: PartLink, at: number, held: () => void): Promise<boolean> {
+export async function blank(link: PartLink, at: number, held: () => void): Promise<boolean> {
   try {
     return (await link.dataCrc(at, SECTOR)) === BLANK_CRC;
   } catch (e) {
